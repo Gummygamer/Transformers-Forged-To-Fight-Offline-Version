@@ -1040,6 +1040,17 @@ public class TftfBloom : MonoBehaviour
     # gets its rating-animation callback and keeps its UiAnimation busy blocker after every level up or rank up.
     replace_in(main, "HeroStatsWidget.cs", "\t\t\tAction onReady2 = default(Action);", "\t\t\tAction onReady2 = onReady;",
                "P69 hero rating animation calls back its caller")
+    # P72: the same ILSpy loss in TformDynamicScrollView.DoRecreateScrollView ("completeCb2 = default"): the expandable
+    # scroll list never reported that it was rebuilt, so DynamicScrollView.DoInitialization waited forever and the
+    # CRYSTALS screen (GachaPurchaseScreen) stayed an empty dimmed overlay without ever finishing its entry.
+    replace_in(main, "TformDynamicScrollView.cs", "\t\tAction completeCb2 = default(Action);", "\t\tAction completeCb2 = completeCb;",
+               "P72 expandable scroll lists report that they were rebuilt")
+    # P73: a reused (recycled) CRYSTALS screen fills its list with the right crystals but never draws the cards, so every
+    # visit after the first one in a session showed an empty list. The screen is rebuilt on each visit, as CutSceneScreen,
+    # SimpleScreen and RedeemerListPopup already are.
+    replace_in(main, "EB/UI/Gacha/GachaPurchaseScreen.cs", "\t\tprivate bool _canRebuild;\n",
+               "\t\tprivate bool _canRebuild;\n\n\t\tprotected override bool ForceDisableRecycling => true;\n",
+               "P73 the crystal list screen is rebuilt on each visit")
     # P64 (shell only): PVPRaidFlow rebuilds its board after combat, unlike QuestFlow's ResumeBoard path.
     # Process the queued battlecomplete/fightlost/battle actions once the HUD is ready, including a retry after a loss.
     if os.environ.get("TFTF_SHELL") == "1":

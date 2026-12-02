@@ -47,6 +47,9 @@ BASE_PACKS = [
 # every donor character pack (all merged character prefabs)
 CHARACTER_PACKS = ['Jetfire_GS_Leader2014_odr', 'arcee_gs_deluxe2014_odr', 'barricade_cin_dotm_odr', 'blaster_gs_leader2016_odr', 'bludgeon_gs_rd20_odr', 'bonecrusher_cin_rotf_odr', 'bumblebee_cin_dotm_odr', 'bumblebee_gs_kabam_odr', 'cheetor_bw_transmetal_odr', 'cliffjumper_gs_kabam_odr', 'cyclonus_gs_uw06_odr', 'dinobot_bw_kabam_odr', 'dirge_gs_deluxe2008_odr', 'drift_cin_aoe_odr', 'galvatron_gs_voyager2016_odr', 'grimlock_gs_mp08_odr', 'grindor_cin_rotf_odr', 'hotrod_cin_tlk_odr', 'hound_cin_tlk_odr', 'ironhide_cin_rotf_odr', 'ironhide_gs_kabam_odr', 'jazz_gs_twm05_odr', 'kickback_gs_kabam_odr', 'megatron_cin_rotf_odr', 'megatron_gs_leader2015_odr', 'megatronus_gs_kabam_odr', 'mirage_gs_deluxe2016_odr', 'mixmaster_cin_rotf_odr', 'motormaster_gs_voyager2015_odr', 'necrotronus_gs_kabam_odr', 'nemesisprime_gs_voyager2015_odr', 'optimusprimal_bw_mp32_odr', 'optimusprime_cin_tf_odr', 'prowl_gs_deluxe2016_odr', 'ramjet_gs_deluxe2008_odr', 'ratchet_gs_kabam_odr', 'rhinox_gs_voyager2014_odr', 'rodimusprime_gs_mp09_odr', 'scorponok_bw_kabam_odr', 'sharkticon_gs_brawler_odr', 'sharkticon_gs_demolition_odr', 'sharkticon_gs_kabam_odr', 'sharkticon_gs_scout_odr', 'sharkticon_gs_tactician_odr', 'sharkticon_gs_tech_odr', 'sharkticon_gs_warrior_odr', 'shockwave_gs_odr', 'sideswipe_gs_odr', 'skywarp_gs_leader2015_odr', 'slipstream_gs_odr', 'soundblaster_gs_mp13b_odr', 'soundwave_gs_odr', 'sunstreaker_gs_deluxe2008_odr', 'tantrum_gs_kabam_odr', 'thundercracker_gs_leader2015_odr', 'ultramagnus_gs_leader_odr', 'waspinator_gs_deluxe_odr', 'wheeljack_gs_mp20_odr', 'windblade_gs_odr']
 BASE_APK_BUNDLES = {"character_audio", "character_fx", "moves", "characters", "quest"}
+# Crystals: the opening scene and its lighting (gacha), the crystal models, materials and textures (global_odr) and the
+# first-crystal model (gacha_fte_odr). Without them claiming a crystal hangs on the loading screen.
+GACHA_PACKS = ["gacha", "gacha_fte_odr", "global_odr"]
 TOWER_RELIC_PACKS = ["towers_odr", "relics_odr"]
 # Time-of-day "<theme>_merged/<theme>_timeofday_N_<lightmap>" prefabs used by
 # GameboardBuilder (_TimeOfDayPath: primordial quests, "base" for user base/raid).
@@ -175,6 +178,7 @@ def resolve_requests(requests, tocs):
 def build(args):
     packs = list(BASE_PACKS)
     packs += [c for c in CHARACTER_PACKS if c not in packs]
+    packs += GACHA_PACKS
     requests = list(REQUESTED_PATHS)
     if args.towers_relics:
         packs += TOWER_RELIC_PACKS
