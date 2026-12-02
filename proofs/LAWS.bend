@@ -6,6 +6,7 @@ import ./Data.bend as D
 import ./Walk.bend as WK
 import ./Stats.bend as S
 import ./Campaign.bend as C
+import ./Gacha.bend as GC
 
 # ---- Raids (Server/raid.lbl) ----
 
@@ -212,3 +213,73 @@ law specials_escalate:
 
 law specials_beat_a_hit:
   {S.all_above(100n, D.special_ratios()) == True{} : Bool}
+
+# ---- Crystals (Server/gacha.lbl claim_free_at, pick_with, prize_items) ----
+
+# No crystal is made or lost: from a fresh box, after any claims and opens at any times,
+# the unopened crystals are exactly the claimed ones less the opened ones.
+law gacha_ledger:
+  for +period: Nat
+  for +es: List<&2, GC.BoxEvent>
+  {GC.balanced(GC.run(es, period, GC.fresh())) == True{} : Bool}
+
+# A claim adds exactly one crystal when the free one is ready, and none otherwise.
+law gacha_claim_adds_one_when_ready:
+  for +now: Nat
+  for +period: Nat
+  for +b: GC.Box
+  {GC.count(GC.claim(now, period, b)) == Nat.add(GC.one_if(GC.claimable(now, GC.free(b))), GC.count(b)) : Nat}
+
+# A free crystal cannot be claimed twice in the same second: a second claim changes nothing.
+law gacha_no_double_claim:
+  for +now: Nat
+  for +p: Nat
+  for +b: GC.Box
+  {GC.claim(now, 1n+p, GC.claim(now, 1n+p, b)) == GC.claim(now, 1n+p, b) : GC.Box}
+
+# After a claim, the next free crystal is ready once its period has passed.
+law gacha_ready_after_period:
+  for +now: Nat
+  for +period: Nat
+  for +b: GC.Box
+  for +ready: {GC.claimable(now, GC.free(b)) == True{} : Bool}
+  {GC.claimable(1n+Nat.add(now, period), GC.free(GC.claim(now, period, b))) == True{} : Bool}
+
+# Opening more crystals than are held is refused and changes nothing.
+law gacha_pick_needs_tokens:
+  for +k: Nat
+  for +b: GC.Box
+  {GC.pick(1n+Nat.add(GC.count(b), k), b) == b : GC.Box}
+
+# Opening no crystal, or more than one request allows, is refused and changes nothing.
+law gacha_pick_zero_refused:
+  for +b: GC.Box
+  {GC.pick(0n, b) == b : GC.Box}
+
+law gacha_pick_too_many_refused:
+  for +k: Nat
+  for +b: GC.Box
+  {GC.pick(11n+k, b) == b : GC.Box}
+
+# An allowed open opens exactly the crystals asked for.
+law gacha_pick_opens_exactly:
+  for +n: Nat
+  for +b: GC.Box
+  for +ok: {GC.affordable(n, GC.count(b)) == True{} : Bool}
+  {GC.opened(GC.pick(n, b)) == Nat.add(n, GC.opened(b)) : Nat}
+
+# Every opened crystal shows one prize, and every prize gives between one and five items.
+law gacha_one_prize_per_crystal:
+  for +k: GC.Crystal
+  for +rolls: List<&2, Nat>
+  {List.length(&2, Nat, GC.prizes(k, rolls)) == List.length(&2, Nat, rolls) : Nat}
+
+law gacha_prize_never_empty:
+  for +k: GC.Crystal
+  for +roll: Nat
+  {Nat.is_ge(GC.items(k, roll), 1n) == True{} : Bool}
+
+law gacha_prize_bounded:
+  for +k: GC.Crystal
+  for +roll: Nat
+  {Nat.is_le(GC.items(k, roll), 5n) == True{} : Bool}

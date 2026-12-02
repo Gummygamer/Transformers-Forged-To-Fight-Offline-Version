@@ -1,0 +1,379 @@
+use jsonout
+use gamedata
+use upgrades
+use server_paths
+
+-- Crystals (the client GachaManager, api 8). The base crystal buildings find their box in the "base" group by
+-- token (Tuning BaseCrystal01..03 = free_4hour, free_24hour, free_holiday_crystal) and claim it with
+-- /gacha/claimfree when its free time has passed. The crystal screen opens owned tokens with /gacha/pick.
+-- The client only learns new token counts and free times through GachaManager async messages ("token", "free")
+-- or the next gacha refresh, so both mutations push those messages. Item prizes reach the inventory through the
+-- BCGManager redeem-ebp async that fight drops use. Every bot is already owned, so a bot prize is a duplicate:
+-- it is shown as "skl" and pays one Spark of its class.
+
+record CrystalBox
+  token: text
+  label: text
+  desc: text
+  period: integer
+  prizes: text
+end
+
+function boxes(): a list of CrystalBox
+  intent: the three free crystals, one for each base crystal building
+  [CrystalBox { token: "free_4hour", label: "Ore-13 Crystal", desc: "Holds Ore-13 to level up your bots. A free one forms every 4 hours.", period: 14400, prizes: "ore" }, CrystalBox { token: "free_24hour", label: "Bot Crystal", desc: "Holds a random bot. Duplicates give a Spark of their class. A free one forms every day.", period: 86400, prizes: "bot" }, CrystalBox { token: "free_holiday_crystal", label: "Spark Crystal", desc: "Holds class Sparks to rank up your bots. A free one forms every 12 hours.", period: 43200, prizes: "spark" }]
+end
+
+function group_name(): text
+  intent: the gacha group and set the base buildings read
+  "base"
+end
+
+function version(): text
+  intent: the set version the client sends back with every request
+  "1"
+end
+
+public function max_spins(): integer
+  intent: the most crystals the client may open in one request
+  10
+end
+
+function pair_text(key: text, value: text): Pair
+  intent: build an object pair holding a text value
+  jsonout.json_pair(key, jsonout.json_text(value))
+end
+
+function pair_int(key: text, value: integer): Pair
+  intent: build an object pair holding an integer value
+  jsonout.json_pair(key, jsonout.json_int(value))
+end
+
+public function now_s(): integer
+  intent: read the clock in seconds, the unit of the client free times
+  current_time_ms() / 1000
+end
+
+-- state
+
+function state_dir(): text
+  intent: the same state folder the fake server uses
+  let override: text = unwrap_or(env_get("TFTF_LOG_DIR"), "")
+  if override != "" then override else path_join(server_paths.entry_directory("Server/fakeserver.lbl"), "logs") end
+end
+
+function state_file(): text
+  intent: the file holding each token count as T lines and each next free time as F lines
+  path_join(state_dir(), ".fakeserver-gacha")
+end
+
+function state_lines(): a list of text
+  intent: the non empty lines of the crystal state, none when it is missing
+  mutable lines: a list of text = []
+  if file_exists(state_file()) then
+    for line in split(read_file(state_file()), "\n") do
+      if trim(line) != "" then set lines = append(lines, trim(line)) end
+    end
+  end
+  lines
+end
+
+function state_value(kind: text, token: text, fallback: integer): integer
+  intent: one saved number of a token, the fallback when it was never saved
+  mutable value: integer = fallback
+  for line in state_lines() do
+    let parts: a list of text = split(line, "|")
+    if unwrap_or(get(parts, 0), "") == kind and unwrap_or(get(parts, 1), "") == token then set value = unwrap_or(to_integer(unwrap_or(get(parts, 2), "")), fallback) end
+  end
+  value
+end
+
+function save_value(kind: text, token: text, value: integer): nothing
+  intent: replace one saved number of a token
+  mutable lines: a list of text = []
+  for line in state_lines() do
+    let parts: a list of text = split(line, "|")
+    if not (unwrap_or(get(parts, 0), "") == kind and unwrap_or(get(parts, 1), "") == token) then set lines = append(lines, line) end
+  end
+  set lines = append(lines, kind ++ "|" ++ token ++ "|" ++ to_text(value))
+  create_dir(state_dir())
+  write_file(state_file(), join(lines, "\n") ++ "\n")
+end
+
+public function token_count(token: text): integer
+  intent: the unopened crystals of a token
+  state_value("T", token, 0)
+end
+
+public function free_time(token: text): integer
+  intent: the second the next free crystal of a token can be claimed, zero when one is ready now
+  state_value("F", token, 0)
+end
+
+public function set_token_count(token: text, count: integer): nothing
+  intent: save the unopened crystals of a token
+  save_value("T", token, max(0, count))
+end
+
+public function reset_gacha(): nothing
+  intent: forget every crystal, all free crystals ready and no unopened ones
+  create_dir(state_dir())
+  write_file(state_file(), "")
+end
+
+function find_box(name: text): a list of CrystalBox
+  intent: the box a request names by box name or token, none when unknown
+  mutable found: a list of CrystalBox = []
+  for box in boxes() do
+    if box.token == name then set found = [box] end
+  end
+  found
+end
+
+function box_prizes(token: text): text
+  intent: the prize kind of a box, ore for an unknown one
+  mutable kind: text = "ore"
+  for box in find_box(token) do
+    set kind = box.prizes
+  end
+  kind
+end
+
+function box_period(token: text): integer
+  intent: the seconds between two free crystals of a box
+  mutable period: integer = 86400
+  for box in find_box(token) do
+    set period = box.period
+  end
+  period
+end
+
+public function known_box(name: text): boolean
+  intent: check that a request names a crystal
+  length(find_box(name)) > 0
+end
+
+public function claimable(token: text, now: integer): boolean
+  intent: check that the free crystal of a token is ready
+  let at: integer = free_time(token)
+  at == 0 or now > at
+end
+
+-- prizes
+
+function prize(kind: text, data: text, quantity: integer): Json
+  intent: one redeemer item of a pick result
+  jsonout.json_obj([pair_text("t", kind), pair_text("n", data), pair_int("q", quantity)])
+end
+
+function prize_bots(): a list of text
+  intent: the bots a Bot Crystal can hold, the roster without tutorial and Sharkticon bots
+  mutable bots: a list of text = []
+  for bid in gamedata.owned() do
+    if not starts_with(bid, "fte_") and not starts_with(bid, "sharkticon_") then set bots = append(bots, bid) end
+  end
+  bots
+end
+
+function class_word(index: integer): text
+  intent: the item class word of one of the six classes
+  gamedata.evo_class_name(unwrap_or(get(gamedata.classes(), index % 6), "braw"))
+end
+
+public function ore_prize(roll: integer): Json
+  intent: the Ore-13 prize for a roll from 0 to 99
+  if roll < 40 then prize("ebp", gamedata.ore_id("generic", 1), 5)
+  else if roll < 70 then prize("ebp", gamedata.ore_id("generic", 2), 3)
+  else if roll < 90 then prize("ebp", gamedata.ore_id(class_word(roll), 2), 2)
+  else prize("ebp", gamedata.ore_id("generic", 3), 1) end
+end
+
+public function spark_prize(roll: integer): Json
+  intent: the Spark prize for a roll from 0 to 99
+  prize("hevl", gamedata.spark_id(class_word(roll), if roll < 75 then 1 else 2 end), 1)
+end
+
+public function bot_prize(roll: integer): Json
+  intent: the duplicate bot prize for a roll
+  let bots: a list of text = prize_bots()
+  prize("skl", unwrap_or(get(bots, roll % max(1, length(bots))), "optimusprime_cin_tf"), 1)
+end
+
+public function prize_items(kind: text, roll: integer): a list of text
+  intent: the upgrade items a prize puts in the inventory, a bot pays one tier one Spark of its class
+  let item: Json = if kind == "bot" then bot_prize(roll) else if kind == "spark" then spark_prize(roll) else ore_prize(roll) end
+  let data: text = jsonout.as_text(jsonout.obj_get(item, "n"))
+  let quantity: integer = jsonout.as_int(jsonout.obj_get(item, "q"))
+  if kind == "bot" then return [gamedata.spark_id(gamedata.evo_class_name(gamedata.bot_klass(data)), 1)] end
+  mutable items: a list of text = []
+  for each in range(0, quantity) do
+    set items = append(items, data)
+  end
+  items
+end
+
+function prize_for(kind: text, roll: integer): Json
+  intent: the redeemer item shown for one opened crystal
+  if kind == "bot" then bot_prize(roll) else if kind == "spark" then spark_prize(roll) else ore_prize(roll) end
+end
+
+function category_items(kind: text): a list of Json
+  intent: every prize a crystal kind can hold, shown as its possible prizes
+  mutable items: a list of Json = []
+  if kind == "bot" then
+    for bid in prize_bots() do
+      set items = append(items, prize("hero", bid, 1))
+    end
+  else if kind == "spark" then
+    for index in range(0, 6) do
+      set items = append(items, spark_prize(index))
+      set items = append(items, spark_prize(index + 78))
+    end
+  else
+    for roll in [0, 40, 70, 71, 72, 73, 74, 75, 90] do
+      set items = append(items, ore_prize(roll))
+    end
+  end
+  items
+end
+
+-- refresh data
+
+function spend_info(cost: integer): Json
+  intent: one price of a box, crystals are opened with one token each
+  jsonout.json_obj([pair_int("cost", cost), pair_int("sale", 0), pair_int("xp", 0)])
+end
+
+function box_json(box: CrystalBox, index: integer): Json
+  intent: one box in the GachaBox wire shape
+  let category: Json = jsonout.json_list([jsonout.json_text("cat_" ++ box.prizes)])
+  jsonout.json_obj([pair_int("sort", index), pair_text("name", box.token), pair_text("group", group_name()), pair_text("set", group_name()), pair_text("version", version()), pair_text("desc", box.desc), pair_text("token", box.token), pair_text("displayname", box.label), pair_text("fragmentname", box.label ++ " Shard"), pair_int("free", free_time(box.token)), pair_int("end", -1), jsonout.json_pair("tokenc", spend_info(1)), jsonout.json_pair("ppl", category), jsonout.json_pair("cfpl", category), pair_int("criticaltime", 600), pair_int("minitems", 1), pair_int("maxitems", 1)])
+end
+
+function categories_json(): Json
+  intent: the possible prize categories keyed by name
+  mutable pairs: a list of Pair = []
+  for kind in ["ore", "bot", "spark"] do
+    set pairs = append(pairs, jsonout.json_pair("cat_" ++ kind, jsonout.json_obj([pair_text("name", "cat_" ++ kind), jsonout.json_pair("items", jsonout.json_list(category_items(kind)))])))
+  end
+  jsonout.json_obj(pairs)
+end
+
+public function token_list(): Json
+  intent: the count of every crystal token
+  mutable items: a list of Json = []
+  for box in boxes() do
+    set items = append(items, jsonout.json_obj([pair_text("token", box.token), pair_int("count", token_count(box.token))]))
+  end
+  jsonout.json_list(items)
+end
+
+public function gacha_data(): Json
+  intent: the gacha refresh data, one base group with the three crystal boxes and the token counts
+  mutable list: a list of Json = []
+  mutable index: integer = 0
+  for box in boxes() do
+    set list = append(list, box_json(box, index))
+    set index = index + 1
+  end
+  let set_node: Json = jsonout.json_obj([pair_text("name", group_name()), pair_text("version", version()), jsonout.json_pair("boxes", jsonout.json_list(list))])
+  let group: Json = jsonout.json_obj([pair_text("group", group_name()), jsonout.json_pair("set", set_node)])
+  jsonout.json_obj([jsonout.json_pair("groups", jsonout.json_list([group])), jsonout.json_pair("categories", categories_json()), jsonout.json_pair("tokens", token_list()), jsonout.json_pair("fragments", jsonout.json_list([])), pair_int("maxspins", max_spins())])
+end
+
+function check_hash(): text
+  intent: a refresh hash that changes whenever a count or free time changes
+  "gacha-" ++ join(state_lines(), ",")
+end
+
+public function group_update(): Json
+  intent: the gacha entry of a group refresh
+  jsonout.json_obj([pair_text("name", "gacha"), pair_text("err", ""), pair_text("check", check_hash()), pair_int("refresh", now_s() + 60), jsonout.json_pair("cache", jsonout.json_bool(false)), jsonout.json_pair("gacha", gacha_data())])
+end
+
+public function refresh_result(): Json
+  intent: the reply of the single gacha refresh route
+  jsonout.json_obj([pair_text("check", check_hash()), pair_int("refresh", now_s() + 60), jsonout.json_pair("cache", jsonout.json_bool(false)), jsonout.json_pair("gacha", gacha_data())])
+end
+
+-- mutations
+
+function gacha_async(message: text, changes: a list of Json): Json
+  intent: one GachaManager async message carrying a list of changes
+  jsonout.json_obj([pair_text("component", "GachaManager"), pair_text("channel", ""), pair_text("message", message), jsonout.json_pair("payload", jsonout.json_obj([jsonout.json_pair("changes", jsonout.json_list(changes))]))])
+end
+
+function token_async(token: text): Json
+  intent: the async message with the new count of a token
+  gacha_async("token", [jsonout.json_obj([pair_text("token", token), pair_int("count", token_count(token))])])
+end
+
+function free_async(token: text): Json
+  intent: the async message with the new free time of a box
+  gacha_async("free", [jsonout.json_obj([pair_text("group", group_name()), pair_text("box", token), pair_int("free", free_time(token))])])
+end
+
+function reply(result: Json, async_items: a list of Json): text
+  intent: a successful reply with its async messages
+  jsonout.encode_compact(jsonout.json_obj([jsonout.json_pair("error", jsonout.json_null()), jsonout.json_pair("result", result), jsonout.json_pair("async", jsonout.json_list(async_items))]))
+end
+
+function refusal(reason: text): text
+  intent: a refused request, the client shows the error and keeps its data
+  jsonout.encode_compact(jsonout.json_obj([jsonout.json_pair("error", jsonout.json_text(reason)), jsonout.json_pair("result", jsonout.json_null())]))
+end
+
+function request_text(req: Json, key: text): text
+  intent: one text field of a request
+  if jsonout.obj_has(req, key) and jsonout.type_name(jsonout.obj_get(req, key)) == "text" then jsonout.as_text(jsonout.obj_get(req, key)) else "" end
+end
+
+function request_int(req: Json, key: text, fallback: integer): integer
+  intent: one integer field of a request, posted as a number or as text
+  let node: Json = jsonout.obj_get(req, key)
+  if jsonout.type_name(node) == "int" then jsonout.as_int(node) else unwrap_or(to_integer(request_text(req, key)), fallback) end
+end
+
+public function claim_free_at(req: Json, now: integer): text
+  intent: claim the ready free crystal of a box, add one token and start its next timer
+  let token: text = request_text(req, "box")
+  if not known_box(token) then return refusal("ID_ERROR_GACHA_UNKNOWN_BOX") end
+  if not claimable(token, now) then return refusal("ID_ERROR_GACHA_NOT_FREE") end
+  set_token_count(token, token_count(token) + 1)
+  save_value("F", token, now + box_period(token))
+  let result: Json = jsonout.json_obj([pair_text("token", token), pair_int("count", token_count(token)), pair_int("free", free_time(token))])
+  reply(result, [token_async(token), free_async(token)])
+end
+
+public function claim_free(req: Json): text
+  intent: claim a free crystal now
+  claim_free_at(req, now_s())
+end
+
+public function pick_with(req: Json, rolls: a list of integer): text
+  intent: open crystals of a box with the given rolls from 0 to 99, one roll per crystal
+  let token: text = request_text(req, "box")
+  let spins: integer = request_int(req, "spins", 1)
+  if not known_box(token) or request_text(req, "payment") != "token" then return refusal("ID_ERROR_GACHA_UNKNOWN_BOX") end
+  if spins < 1 or spins > max_spins() or spins > length(rolls) or token_count(token) < spins then return refusal("ID_ERROR_GACHA_CANT_AFFORD") end
+  let kind: text = box_prizes(token)
+  mutable shown: a list of Json = []
+  mutable gained: a list of text = []
+  for index in range(0, spins) do
+    let roll: integer = unwrap_or(get(rolls, index), 0)
+    set shown = append(shown, prize_for(kind, roll))
+    set gained = concat(gained, prize_items(kind, roll))
+  end
+  set_token_count(token, token_count(token) - spins)
+  let result: Json = jsonout.json_obj([jsonout.json_pair("items", jsonout.json_list(shown)), pair_int("spins", spins), pair_int("softToPay", 0), pair_int("xpToGive", 0)])
+  reply(result, concat([token_async(token)], upgrades.grant_items(gained)))
+end
+
+public function pick(req: Json): text
+  intent: open crystals with random rolls
+  mutable rolls: a list of integer = []
+  for each in range(0, max_spins()) do
+    set rolls = append(rolls, random_int(100))
+  end
+  pick_with(req, rolls)
+end

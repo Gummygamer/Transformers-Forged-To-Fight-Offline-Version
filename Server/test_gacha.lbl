@@ -1,0 +1,118 @@
+use gacha
+use upgrades
+use fakeserver
+use jsonout
+
+function check(name: text, ok: boolean): integer
+  intent: print the test result
+  print(if ok then "[ok] " ++ name else "[!] " ++ name end)
+  if ok then 0 else 1 end
+end
+
+function req(box: text, spins: integer): Json
+  intent: a pick or claim request body as the client posts it
+  jsonout.parse_json("\{\"group\":\"base\",\"api\":8,\"version\":\"1\",\"set\":\"base\",\"box\":\"" ++ box ++ "\",\"payment\":\"token\",\"spins\":" ++ to_text(spins) ++ "\}")
+end
+
+function result(reply: text): Json
+  intent: the result node of a reply
+  jsonout.obj_get(jsonout.parse_json(reply), "result")
+end
+
+function failed(reply: text): boolean
+  intent: check that a reply carries an error
+  not jsonout.is_null(jsonout.obj_get(jsonout.parse_json(reply), "error"))
+end
+
+function async_messages(reply: text): a list of text
+  intent: the component and message of every async item of a reply
+  mutable out: a list of text = []
+  for item in jsonout.list_items(jsonout.obj_get(jsonout.parse_json(reply), "async")) do
+    set out = append(out, jsonout.as_text(jsonout.obj_get(item, "component")) ++ "." ++ jsonout.as_text(jsonout.obj_get(item, "message")))
+  end
+  out
+end
+
+function first_box(data: Json): Json
+  intent: the first box of the base group
+  let group: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(data, "groups")), 0), jsonout.json_obj([]))
+  unwrap_or(get(jsonout.list_items(jsonout.obj_get(jsonout.obj_get(group, "set"), "boxes")), 0), jsonout.json_obj([]))
+end
+
+function test_refresh_group(): integer
+  intent: the gacha refresh carries a valid base group with three boxes
+  gacha.reset_gacha()
+  let group: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(gacha.gacha_data(), "groups")), 0), jsonout.json_obj([]))
+  let set_node: Json = jsonout.obj_get(group, "set")
+  check("base group with a versioned set", jsonout.as_text(jsonout.obj_get(group, "group")) == "base" and jsonout.as_text(jsonout.obj_get(set_node, "version")) == "1") + check("three boxes", length(jsonout.list_items(jsonout.obj_get(set_node, "boxes"))) == 3)
+end
+
+function test_refresh_data(): integer
+  intent: the boxes are priced in tokens, ready at start, with prize categories and token counts
+  gacha.reset_gacha()
+  let data: Json = gacha.gacha_data()
+  let first: Json = first_box(data)
+  check("box priced in tokens", jsonout.as_int(jsonout.obj_get(jsonout.obj_get(first, "tokenc"), "cost")) == 1) + check("free crystal ready at start", jsonout.as_int(jsonout.obj_get(first, "free")) == 0 and jsonout.as_text(jsonout.obj_get(first, "token")) == "free_4hour") + check("prize categories exist", jsonout.obj_has(jsonout.obj_get(data, "categories"), "cat_bot")) + check("token counts listed", length(jsonout.list_items(jsonout.obj_get(data, "tokens"))) == 3)
+end
+
+function test_group_refresh_route(): integer
+  intent: the grouped refresh answers the gacha group with data
+  gacha.reset_gacha()
+  let reply: Json = jsonout.parse_json(fakeserver.dynamic("/autorefresh/grouprefresh?groups.0.name=gacha&groups.1.name=gamestore", ""))
+  mutable found: boolean = false
+  for update in jsonout.list_items(jsonout.obj_get(jsonout.obj_get(reply, "result"), "updates")) do
+    if jsonout.as_text(jsonout.obj_get(update, "name")) == "gacha" and jsonout.obj_has(jsonout.obj_get(update, "gacha"), "groups") then set found = true end
+  end
+  check("grouprefresh gacha has groups", found)
+end
+
+function test_claim_free(): integer
+  intent: claiming a ready free crystal adds a token and starts the timer, a second claim is refused
+  gacha.reset_gacha()
+  let reply: text = gacha.claim_free_at(req("free_4hour", 1), 1000)
+  let again: text = gacha.claim_free_at(req("free_4hour", 1), 2000)
+  let later: text = gacha.claim_free_at(req("free_4hour", 1), 1000 + 14401)
+  check("claim gives one token", not failed(reply) and jsonout.as_int(jsonout.obj_get(result(reply), "count")) == 1) + check("claim sets the next free time", jsonout.as_int(jsonout.obj_get(result(reply), "free")) == 1000 + 14400) + check("claim pushes token and free changes", async_messages(reply) == ["GachaManager.token", "GachaManager.free"]) + check("early claim refused", failed(again)) + check("claim after the timer works", not failed(later) and gacha.token_count("free_4hour") == 2) + check("unknown box refused", failed(gacha.claim_free_at(req("nope", 1), 1000)))
+end
+
+function test_pick_ore(): integer
+  intent: opening Ore-13 crystals spends tokens and adds the ores to the inventory
+  gacha.reset_gacha()
+  upgrades.reset_upgrades()
+  gacha.set_token_count("free_4hour", 2)
+  let before: integer = upgrades.evo_count("ore_generic_t1")
+  let reply: text = gacha.pick_with(req("free_4hour", 2), [0, 50])
+  let items: a list of Json = jsonout.list_items(jsonout.obj_get(result(reply), "items"))
+  let first: Json = unwrap_or(get(items, 0), jsonout.json_obj([]))
+  check("two prizes", not failed(reply) and length(items) == 2 and jsonout.as_text(jsonout.obj_get(first, "t")) == "ebp") + check("tokens spent", gacha.token_count("free_4hour") == 0) + check("ores added", upgrades.evo_count("ore_generic_t1") == before + 5) + check("pick pushes token and inventory", async_messages(reply) == ["GachaManager.token", "BCGManager.redeem-ebp"]) + check("no tokens refused", failed(gacha.pick_with(req("free_4hour", 1), [0])))
+end
+
+function test_pick_bot(): integer
+  intent: a Bot Crystal shows a duplicate bot and pays a Spark of its class
+  gacha.reset_gacha()
+  upgrades.reset_upgrades()
+  gacha.set_token_count("free_24hour", 1)
+  let item: Json = gacha.bot_prize(3)
+  let spark: text = unwrap_or(get(gacha.prize_items("bot", 3), 0), "")
+  let before: integer = upgrades.evo_count(spark)
+  let reply: text = gacha.pick_with(req("free_24hour", 1), [3])
+  let shown: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(result(reply), "items")), 0), jsonout.json_obj([]))
+  check("bot prize is a duplicate", jsonout.as_text(jsonout.obj_get(shown, "t")) == "skl" and jsonout.obj_get(shown, "n") == jsonout.obj_get(item, "n")) + check("spark paid", starts_with(spark, "spark_") and upgrades.evo_count(spark) == before + 1)
+end
+
+function test_pick_routes(): integer
+  intent: the server routes answer claim and pick
+  gacha.reset_gacha()
+  let claimed: Json = jsonout.parse_json(fakeserver.dynamic("/gacha/claimfree", "\{\"box\":\"free_holiday_crystal\",\"group\":\"base\"\}"))
+  let picked: Json = jsonout.parse_json(fakeserver.dynamic("/gacha/pick", "\{\"box\":\"free_holiday_crystal\",\"payment\":\"token\",\"spins\":1\}"))
+  let item: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(jsonout.obj_get(picked, "result"), "items")), 0), jsonout.json_obj([]))
+  check("claim route", jsonout.as_int(jsonout.obj_get(jsonout.obj_get(claimed, "result"), "count")) == 1) + check("pick route gives a spark", jsonout.as_text(jsonout.obj_get(item, "t")) == "hevl" and gacha.token_count("free_holiday_crystal") == 0)
+end
+
+function main(): nothing
+  intent: run the crystal tests
+  let failures: integer = test_refresh_group() + test_refresh_data() + test_group_refresh_route() + test_claim_free() + test_pick_ore() + test_pick_bot() + test_pick_routes()
+  print(to_text(22 - failures) ++ " passed, " ++ to_text(failures) ++ " failed")
+  if failures > 0 then exit_process(1) end
+end
+main()

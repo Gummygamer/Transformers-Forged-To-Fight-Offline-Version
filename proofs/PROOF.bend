@@ -7,6 +7,7 @@ import ./Data.bend as D
 import ./Walk.bend as WK
 import ./Stats.bend as S
 import ./Campaign.bend as C
+import ./Gacha.bend as GC
 
 def L.raid_only_forward(r):
   {==}
@@ -1279,3 +1280,360 @@ def L.specials_escalate():
 
 def L.specials_beat_a_hit():
   {==}
+
+# ---- Crystals ----
+
+law add_succ_r:
+  for +a: Nat
+  for +b: Nat
+  {Nat.add(a, 1n+b) == 1n+Nat.add(a, b) : Nat}
+
+def add_succ_r(a, b):
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      %add_succ_r(p, b) : {1n+Nat.add(p, 1n+b) == 1n+_ : Nat}
+      {==}
+
+# Spending moves crystals from count to opened, one by one, and never touches claimed.
+law spend_conserves:
+  for +n: Nat
+  for +c: Nat
+  for +f: Nat
+  for +k: Nat
+  for +o: Nat
+  {Nat.add(c, o) == Nat.add(GC.count(GC.spend(n, c, f, k, o)), GC.opened(GC.spend(n, c, f, k, o))) : Nat}
+
+def spend_conserves(n, c, f, k, o):
+  match n c:
+    case 0n _:
+      {==}
+    case 1n+p 0n:
+      {==}
+    case 1n+p 1n+q:
+      %add_succ_r(q, o) : {_ == Nat.add(GC.count(GC.spend(p, q, f, k, 1n+o)), GC.opened(GC.spend(p, q, f, k, 1n+o))) : Nat}
+      spend_conserves(p, q, f, k, 1n+o)
+
+law spend_claimed:
+  for +n: Nat
+  for +c: Nat
+  for +f: Nat
+  for +k: Nat
+  for +o: Nat
+  {k == GC.claimed(GC.spend(n, c, f, k, o)) : Nat}
+
+def spend_claimed(n, c, f, k, o):
+  match n c:
+    case 0n _:
+      {==}
+    case 1n+p 0n:
+      {==}
+    case 1n+p 1n+q:
+      spend_claimed(p, q, f, k, 1n+o)
+
+law claim_bal:
+  for +ok: Bool
+  for +now: Nat
+  for +period: Nat
+  for +c: Nat
+  for +f: Nat
+  for +k: Nat
+  for +o: Nat
+  {WK.imp(GC.balanced(GC.G{c, f, k, o}), GC.balanced(GC.claim_if(ok, now, period, GC.G{c, f, k, o}))) == True{} : Bool}
+
+def claim_bal(ok, now, period, c, f, k, o):
+  match ok:
+    case False{}:
+      imp_refl(GC.balanced(GC.G{c, f, k, o}))
+    case True{}:
+      imp_refl(GC.balanced(GC.G{c, f, k, o}))
+
+law pick_bal:
+  for +ok: Bool
+  for +n: Nat
+  for +c: Nat
+  for +f: Nat
+  for +k: Nat
+  for +o: Nat
+  {WK.imp(GC.balanced(GC.G{c, f, k, o}), GC.balanced(GC.pick_if(ok, n, GC.G{c, f, k, o}))) == True{} : Bool}
+
+def pick_bal(ok, n, c, f, k, o):
+  match ok:
+    case False{}:
+      imp_refl(GC.balanced(GC.G{c, f, k, o}))
+    case True{}:
+      %spend_conserves(n, c, f, k, o) : {WK.imp(Nat.is_eq(Nat.add(c, o), k), Nat.is_eq(_, GC.claimed(GC.spend(n, c, f, k, o)))) == True{} : Bool}
+      %spend_claimed(n, c, f, k, o) : {WK.imp(Nat.is_eq(Nat.add(c, o), k), Nat.is_eq(Nat.add(c, o), _)) == True{} : Bool}
+      imp_refl(Nat.is_eq(Nat.add(c, o), k))
+
+law apply_bal:
+  for +period: Nat
+  for +e: GC.BoxEvent
+  for +b: GC.Box
+  {WK.imp(GC.balanced(b), GC.balanced(GC.apply(period, e, b))) == True{} : Bool}
+
+def apply_bal(period, e, b):
+  match e b:
+    case GC.Claim{+now} GC.G{+c, +f, +k, +o}:
+      claim_bal(GC.claimable(now, f), now, period, c, f, k, o)
+    case GC.Pick{+n} GC.G{+c, +f, +k, +o}:
+      pick_bal(GC.affordable(n, c), n, c, f, k, o)
+
+law run_bal:
+  for +es: List<&2, GC.BoxEvent>
+  for +period: Nat
+  for +b: GC.Box
+  {WK.imp(GC.balanced(b), GC.balanced(GC.run(es, period, b))) == True{} : Bool}
+
+def run_bal(es, period, b):
+  match es:
+    case Nil{}:
+      imp_refl(GC.balanced(b))
+    case Con{+e, +rest}:
+      imp_trans(GC.balanced(b), GC.balanced(GC.apply(period, e, b)), GC.balanced(GC.run(rest, period, GC.apply(period, e, b))), apply_bal(period, e, b), run_bal(rest, period, GC.apply(period, e, b)))
+
+def L.gacha_ledger(period, es):
+  run_bal(es, period, GC.fresh())
+
+law claim_count:
+  for +ok: Bool
+  for +now: Nat
+  for +period: Nat
+  for +c: Nat
+  for +f: Nat
+  for +k: Nat
+  for +o: Nat
+  {GC.count(GC.claim_if(ok, now, period, GC.G{c, f, k, o})) == Nat.add(GC.one_if(ok), c) : Nat}
+
+def claim_count(ok, now, period, c, f, k, o):
+  match ok:
+    case False{}:
+      {==}
+    case True{}:
+      {==}
+
+def L.gacha_claim_adds_one_when_ready(now, period, b):
+  match b:
+    case GC.G{+c, +f, +k, +o}:
+      claim_count(GC.claimable(now, f), now, period, c, f, k, o)
+
+law eq_ahead:
+  for +now: Nat
+  for +p: Nat
+  {False{} == Nat.is_eq(Nat.add(now, 1n+p), 0n) : Bool}
+
+def eq_ahead(now, p):
+  match now:
+    case 0n:
+      {==}
+    case 1n+m:
+      {==}
+
+law lt_ahead:
+  for +now: Nat
+  for +p: Nat
+  {False{} == Nat.is_lt(Nat.add(now, 1n+p), now) : Bool}
+
+def lt_ahead(now, p):
+  match now:
+    case 0n:
+      {==}
+    case 1n+m:
+      lt_ahead(m, p)
+
+# A box whose timer ends after now is not claimable now.
+law not_claimable_ahead:
+  for +now: Nat
+  for +p: Nat
+  {False{} == GC.claimable(now, Nat.add(now, 1n+p)) : Bool}
+
+def not_claimable_ahead(now, p):
+  %eq_ahead(now, p) : {False{} == Bool.or(_, Nat.is_lt(Nat.add(now, 1n+p), now)) : Bool}
+  lt_ahead(now, p)
+
+law double_claim:
+  for +now: Nat
+  for +p: Nat
+  for +c: Nat
+  for +f: Nat
+  for +k: Nat
+  for +o: Nat
+  for +ok: Bool
+  for +h: {ok == GC.claimable(now, f) : Bool}
+  {GC.claim(now, 1n+p, GC.claim_if(ok, now, 1n+p, GC.G{c, f, k, o})) == GC.claim_if(ok, now, 1n+p, GC.G{c, f, k, o}) : GC.Box}
+
+def double_claim(now, p, c, f, k, o, ok, h):
+  match ok:
+    case False{}:
+      %h : {GC.claim_if(_, now, 1n+p, GC.G{c, f, k, o}) == GC.G{c, f, k, o} : GC.Box}
+      {==}
+    case True{}:
+      %not_claimable_ahead(now, p) : {GC.claim_if(_, now, 1n+p, GC.G{1n+c, Nat.add(now, 1n+p), 1n+k, o}) == GC.G{1n+c, Nat.add(now, 1n+p), 1n+k, o} : GC.Box}
+      {==}
+
+def L.gacha_no_double_claim(now, p, b):
+  match b:
+    case GC.G{+c, +f, +k, +o}:
+      double_claim(now, p, c, f, k, o, GC.claimable(now, f), {==})
+
+law lt_succ:
+  for +x: Nat
+  {True{} == Nat.is_lt(x, 1n+x) : Bool}
+
+def lt_succ(x):
+  match x:
+    case 0n:
+      {==}
+    case 1n+m:
+      lt_succ(m)
+
+law or_true_r:
+  for +x: Bool
+  {Bool.or(x, True{}) == True{} : Bool}
+
+def or_true_r(x):
+  match x:
+    case False{}:
+      {==}
+    case True{}:
+      {==}
+
+def L.gacha_ready_after_period(now, period, b, ready):
+  match b:
+    case GC.G{+c, +f, +k, +o}:
+      %Equal.sym(Bool, GC.claimable(now, f), True{}, ready) : {GC.claimable(1n+Nat.add(now, period), GC.free(GC.claim_if(_, now, period, GC.G{c, f, k, o}))) == True{} : Bool}
+      %lt_succ(Nat.add(now, period)) : {Bool.or(Nat.is_eq(Nat.add(now, period), 0n), _) == True{} : Bool}
+      or_true_r(Nat.is_eq(Nat.add(now, period), 0n))
+
+law le_over:
+  for +c: Nat
+  for +k: Nat
+  {False{} == Nat.is_le(1n+Nat.add(c, k), c) : Bool}
+
+def le_over(c, k):
+  match c:
+    case 0n:
+      {==}
+    case 1n+m:
+      le_over(m, k)
+
+def L.gacha_pick_needs_tokens(k, b):
+  match b:
+    case GC.G{+c, +f, +cl, +o}:
+      %le_over(c, k) : {GC.pick_if(Bool.and(_, Bool.and(Nat.is_ge(1n+Nat.add(c, k), 1n), Nat.is_le(1n+Nat.add(c, k), GC.max_spins()))), 1n+Nat.add(c, k), GC.G{c, f, cl, o}) == GC.G{c, f, cl, o} : GC.Box}
+      {==}
+
+def L.gacha_pick_zero_refused(b):
+  match b:
+    case GC.G{+c, +f, +k, +o}:
+      match c:
+        case 0n:
+          {==}
+        case 1n+m:
+          {==}
+
+def L.gacha_pick_too_many_refused(k, b):
+  match b:
+    case GC.G{+c, +f, +cl, +o}:
+      %and_false_r(Nat.is_le(11n+k, c)) : {GC.pick_if(_, 11n+k, GC.G{c, f, cl, o}) == GC.G{c, f, cl, o} : GC.Box}
+      {==}
+
+law and_left:
+  for +x: Bool
+  for +y: Bool
+  for +h: {Bool.and(x, y) == True{} : Bool}
+  {x == True{} : Bool}
+
+def and_left(x, y, h):
+  match x:
+    case False{}:
+      ex_falso({False{} == True{} : Bool}, ft_absurd(h))
+    case True{}:
+      {==}
+
+# Spending n crystals with at least n held opens exactly n.
+law spend_opens:
+  for +n: Nat
+  for +c: Nat
+  for +f: Nat
+  for +k: Nat
+  for +o: Nat
+  for +h: {Nat.is_le(n, c) == True{} : Bool}
+  {GC.opened(GC.spend(n, c, f, k, o)) == Nat.add(n, o) : Nat}
+
+def spend_opens(n, c, f, k, o, h):
+  match n c:
+    case 0n _:
+      {==}
+    case 1n+p 0n:
+      ex_falso({GC.opened(GC.spend(1n+p, 0n, f, k, o)) == Nat.add(1n+p, o) : Nat}, ft_absurd(h))
+    case 1n+p 1n+q:
+      %add_succ_r(p, o) : {GC.opened(GC.spend(p, q, f, k, 1n+o)) == _ : Nat}
+      spend_opens(p, q, f, k, 1n+o, h)
+
+def L.gacha_pick_opens_exactly(n, b, ok):
+  match b:
+    case GC.G{+c, +f, +k, +o}:
+      %Equal.sym(Bool, GC.affordable(n, c), True{}, ok) : {GC.opened(GC.pick_if(_, n, GC.G{c, f, k, o})) == Nat.add(n, o) : Nat}
+      spend_opens(n, c, f, k, o, and_left(Nat.is_le(n, c), Bool.and(Nat.is_ge(n, 1n), Nat.is_le(n, GC.max_spins())), ok))
+
+def L.gacha_one_prize_per_crystal(k, rolls):
+  match rolls:
+    case Nil{}:
+      {==}
+    case Con{+r, +rest}:
+      %L.gacha_one_prize_per_crystal(k, rest) : {1n+List.length(&2, Nat, GC.prizes(k, rest)) == 1n+_ : Nat}
+      {==}
+
+law ore_never_empty:
+  for +a: Bool
+  for +b: Bool
+  for +c: Bool
+  {Nat.is_ge(GC.ore_quantity(a, b, c), 1n) == True{} : Bool}
+
+def ore_never_empty(a, b, c):
+  match a b c:
+    case True{} _ _:
+      {==}
+    case False{} True{} _:
+      {==}
+    case False{} False{} True{}:
+      {==}
+    case False{} False{} False{}:
+      {==}
+
+law ore_bounded:
+  for +a: Bool
+  for +b: Bool
+  for +c: Bool
+  {Nat.is_le(GC.ore_quantity(a, b, c), 5n) == True{} : Bool}
+
+def ore_bounded(a, b, c):
+  match a b c:
+    case True{} _ _:
+      {==}
+    case False{} True{} _:
+      {==}
+    case False{} False{} True{}:
+      {==}
+    case False{} False{} False{}:
+      {==}
+
+def L.gacha_prize_never_empty(k, roll):
+  match k:
+    case GC.Ore{}:
+      ore_never_empty(Nat.is_lt(roll, 40n), Nat.is_lt(roll, 70n), Nat.is_lt(roll, 90n))
+    case GC.Spark{}:
+      {==}
+    case GC.Bot{}:
+      {==}
+
+def L.gacha_prize_bounded(k, roll):
+  match k:
+    case GC.Ore{}:
+      ore_bounded(Nat.is_lt(roll, 40n), Nat.is_lt(roll, 70n), Nat.is_lt(roll, 90n))
+    case GC.Spark{}:
+      {==}
+    case GC.Bot{}:
+      {==}
