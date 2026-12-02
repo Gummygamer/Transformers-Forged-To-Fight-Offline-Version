@@ -4,6 +4,7 @@ use server_paths
 use raid
 use raid_network
 use upgrades
+use gacha
 
 record ResponseChoice
   source: text
@@ -2030,7 +2031,7 @@ function grouprefresh_response(path: text): text
   end
   for group in requested_group_names(path) do
     if group != "missionsconfig" and group != "gamestore" and group != "tuning" then
-      set updates = append(updates, if group == "raid" then raid_group_update() else generic_group_update(group) end)
+      set updates = append(updates, if group == "raid" then raid_group_update() else if group == "gacha" then gacha.group_update() else generic_group_update(group) end)
     end
   end
   compact_envelope(jsonout.json_obj([jsonout.json_pair("updates", jsonout.json_list(updates))]))
@@ -2077,9 +2078,20 @@ function bcg_hero_dynamic(path: text, p: text, btxt: text): text
   end
 end
 
+function gacha_dynamic(p: text, btxt: text): text
+  intent: answer the crystal refresh, free claim and open routes, nothing for any other request
+  if ends_with(p, "/autorefresh/gacha/refresh") then compact_envelope(gacha.refresh_result())
+  else if ends_with(p, "/gacha/claimfree") then gacha.claim_free(request_object(btxt))
+  else if ends_with(p, "/gacha/pick") then gacha.pick(request_object(btxt))
+  else "" end
+end
+
 function static_dynamic_second(path: text, p: text, btxt: text): text
-  intent: encode the pvp, tutorial, base hero and quest detail endpoints
-  if ends_with(p, "/matches/activate-match/pvp_fight") then
+  intent: encode the crystal, pvp, tutorial, base hero and quest detail endpoints
+  let crystal: text = gacha_dynamic(p, btxt)
+  if crystal != "" then
+    crystal
+  else if ends_with(p, "/matches/activate-match/pvp_fight") then
     pvp_activate_match_response(path, btxt)
   else if contains_text(p, "/pvp/") then
     pvp_static_dynamic(path, p, btxt)

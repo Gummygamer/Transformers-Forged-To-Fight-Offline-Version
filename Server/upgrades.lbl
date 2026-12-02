@@ -298,6 +298,13 @@ public function award_fight_drop(won: boolean): a list of Json
   [jsonout.json_obj([pair_text("component", "BCGManager"), pair_text("channel", ""), pair_text("message", "redeem-ebp"), jsonout.json_pair("payload", jsonout.json_obj([jsonout.json_pair("result", result)]))])]
 end
 
+public function grant_items(gained: a list of text): a list of Json
+  intent: add upgrade items to the inventory and return the async message that refreshes the client inventory
+  change_counts([], gained, win_count())
+  let result: Json = jsonout.json_obj([jsonout.json_pair("updates", jsonout.json_obj([jsonout.json_pair("inventory", inventory_json())])), jsonout.json_pair("deletes", jsonout.json_obj([]))])
+  [jsonout.json_obj([pair_text("component", "BCGManager"), pair_text("channel", ""), pair_text("message", "redeem-ebp"), jsonout.json_pair("payload", jsonout.json_obj([jsonout.json_pair("result", result)]))])]
+end
+
 public function reset_upgrades(): nothing
   intent: forget every bot improvement and give back the starting stash
   create_dir(state_dir())
