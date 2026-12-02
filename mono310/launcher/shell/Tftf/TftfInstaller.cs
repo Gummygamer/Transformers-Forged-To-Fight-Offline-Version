@@ -33,10 +33,10 @@ public sealed class ZipDataSource : IPlayerDataSource
 public static class TftfInstaller
 {
 #if UNITY_STANDALONE_WIN
-    public const int Version = 8;                                     // donor shaders rewritten for OpenGL Core
+    public const int Version = 9;                                     // crystal packs added to the content package
     const int BundlePlatform = 19;     // StandaloneWindows64: the player refuses the APKs' bundles stamped for Android
 #else
-    public const int Version = 5;                                     // refresh shared effects from the donor APK
+    public const int Version = 6;                                     // crystal packs added to the content package
     const int BundlePlatform = 0;      // phone: the APKs' bundles already match the player
 #endif
     public static volatile string Status = "";
