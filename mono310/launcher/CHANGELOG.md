@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [0.17.1](#0171)
 - [0.17](#017)
 - [0.16.1](#0161)
 - [0.16](#016)
@@ -32,6 +33,14 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 0.17.1
+
+**Fixed**
+
+- Fight HUD: empty special-meter segments show again, and the ready glow no longer draws as a solid green hexagon.
+- Fight HUD: each health bar shows the remaining health as a percentage, and bot names are in capitals.
+- Story: moving on the board no longer costs energy.
 
 ## 0.17
 
