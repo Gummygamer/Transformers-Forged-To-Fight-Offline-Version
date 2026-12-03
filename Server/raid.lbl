@@ -199,7 +199,7 @@ end
 
 function raid_summary(npc: RaidNpc, qid: text): Json
   intent: build the quest summary of one raid, the fields the story summaries carry plus category raid
-  jsonout.json_obj([ptext("id", qid), ptext("sid", qid), ptext("setId", "raid"), ptext("hash", ""), pint("act", 0), pint("chapter", 0), pint("mission", 0), pint("missionIndex", 0), pint("index", 0), pint("teamSizeMax", gamedata.team_size_max()), ptext("friendlyName", npc.name), ptext("description", "Raid against " ++ npc.name), ptext("category", "raid"), ptext("difficulty", "normal"), pint("energyPerTile", 1), pint("minXpPerTile", 0), pint("maxXpPerTile", 0), pint("minHealthPerTile", 100), pint("maxHealthPerTile", 100), ptext("image", ""), ptext("theme", "primordial"), pint("todIndex", 0), jsonout.json_pair("dialogueTable", jsonout.json_obj([]))])
+  jsonout.json_obj([ptext("id", qid), ptext("sid", qid), ptext("setId", "raid"), ptext("hash", ""), pint("act", 0), pint("chapter", 0), pint("mission", 0), pint("missionIndex", 0), pint("index", 0), pint("teamSizeMax", gamedata.team_size_max()), ptext("friendlyName", npc.name), ptext("description", "Raid against " ++ npc.name), ptext("category", "raid"), ptext("difficulty", "normal"), pint("energyPerTile", 0), pint("minXpPerTile", 0), pint("maxXpPerTile", 0), pint("minHealthPerTile", 100), pint("maxHealthPerTile", 100), ptext("image", ""), ptext("theme", "primordial"), pint("todIndex", 0), jsonout.json_pair("dialogueTable", jsonout.json_obj([]))])
 end
 
 function raid_npc_set_id(npc: RaidNpc): text

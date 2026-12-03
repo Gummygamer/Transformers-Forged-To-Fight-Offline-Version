@@ -514,7 +514,7 @@ function blueprint_identity_pairs(entry: RosterEntry): a list of Pair
   let model: text = model_id(entry.bid)
   let art: text = art_base(entry.bid)
   let name: text = display_name(entry.bid)
-  [pair_text("id", entry.bid), pair_text("et", "bot"), pair_text("c", entry.bid), pair_int("r", entry.star), pair_text("a", entry.faction), pair_text("cl", entry.klass), pair_text("name", name), pair_text("name_s", name), pair_text("m", model), pair_text("mdl", model), pair_text("i", art), pair_text("img", art), pair_text("ma", art), pair_text("map_asset", art)]
+  [pair_text("id", entry.bid), pair_text("et", "bot"), pair_text("c", entry.bid), pair_int("r", entry.star), pair_int("rm", entry.star), pair_text("a", entry.faction), pair_text("cl", entry.klass), pair_text("name", name), pair_text("name_s", name), pair_text("m", model), pair_text("mdl", model), pair_text("i", art), pair_text("img", art), pair_text("ma", art), pair_text("map_asset", art)]
 end
 
 function blueprint_stat_pairs(entry: RosterEntry): a list of Pair
@@ -1530,7 +1530,7 @@ end
 function summary_tail_pairs(qid: text, difficulty: text, min_xp: integer, max_xp: integer, image: text, dialogue: Json): a list of Pair
   intent: list the difficulty, reward, art and dialogue pairs of a quest summary
   let terrain: BoardTerrain = quest_board_terrain(qid)
-  [pair_text("difficulty", difficulty), pair_int("energyPerTile", 1), pair_int("minXpPerTile", min_xp), pair_int("maxXpPerTile", max_xp), pair_int("minHealthPerTile", 100), pair_int("maxHealthPerTile", 100), pair_text("image", image), pair_text("theme", terrain.theme), pair_int("todIndex", terrain.tod), jsonout.json_pair("dialogueTable", dialogue)]
+  [pair_text("difficulty", difficulty), pair_int("energyPerTile", 0), pair_int("minXpPerTile", min_xp), pair_int("maxXpPerTile", max_xp), pair_int("minHealthPerTile", 100), pair_int("maxHealthPerTile", 100), pair_text("image", image), pair_text("theme", terrain.theme), pair_int("todIndex", terrain.tod), jsonout.json_pair("dialogueTable", dialogue)]
 end
 
 function custom_story_summary_act_for(mission_id: text): integer
