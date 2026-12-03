@@ -225,6 +225,11 @@ Symptom first.
   3.1.0 `moves` bundle refuses to load ("another AssetBundle with the same files is already loaded"). **[👁 live]**
 - *Health bars drawn as plain transparency.* The material asks for the shader name `EBG/UI/HudHealth`; the
   authored replacement must be installed under that name. **[👁 live]**
+- *Empty special-meter segments invisible, ready glow a solid green hexagon.* Same cause for `EBG/UI/HudSpecial`
+  and `EBG/UI/HudSpecialGlow`; their replacements follow the 3.1.0 shaders, whose GLES source and material
+  values are in the 3.1.0 APK's `bin/Data` files (UnityPy: `m_SubProgramBlob` is LZ4). **[👁 live]**
+- *No rarity stars in the fight HUD.* The client reads blueprint rarity from `rm` (number) or `r` (rarity
+  name); the server's numeric `r` became rarity 0, so it now also sends `rm`. **[👁 live]**
 - *`TypeLoadException ... Could not load file or assembly 'ICSharpCode.SharpZipLib'` after the libraries were
   copied to app storage and loaded with `Assembly.Load` / `LoadFrom` / an `AssemblyResolve` handler.* The
   runtime resolves an assembly's references when that assembly loads, before any managed code can run, and

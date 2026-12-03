@@ -1,15 +1,19 @@
 // Replacement for the fight HUD health bar shader (the original cannot be recovered from the rip).
-// The bar is a textureless quad (UIVectorArt) whose uv.x runs 0..1 across it and whose vertex colour carries the state:
+// The bar is a textureless parallelogram (UIVectorArt) whose uv.x runs 0..1 across it, parallel to its slanted
+// ends, and whose vertex colour carries the state (HudHealthBar):
 //   a = remaining health (0..1), g = trailing "recent damage" amount (0..1), r = hit flash (0..1).
-// Fills from the inner edge (uv.x = 1) towards the outer edge; the part between the trail and the health is the
-// damage that was just taken; the rest is transparent so the bar's rim shows through.
+// Look matched to footage of the live game: the health fills from the portrait end (uv.x = 1) as a blue gradient
+// that brightens to a pale cyan towards its front, the damage just taken is a solid red block behind the front,
+// and the lost part is a dark translucent grey. Every edge follows the bar's slant because it is cut along uv.x.
 Shader "TFTF/HudHealth"
 {
     Properties
     {
         _MainTex ("Unused", 2D) = "white" {}
-        _Health ("Health colour", Color) = (0.15, 0.95, 0.25, 1)
-        _Damage ("Damage trail colour", Color) = (1.0, 0.55, 0.10, 1)
+        _HealthBack ("Health colour at the portrait end", Color) = (0.08, 0.42, 0.74, 1)
+        _HealthFront ("Health colour at its front", Color) = (0.78, 0.95, 1.0, 1)
+        _Damage ("Damage trail colour", Color) = (0.96, 0.04, 0.04, 1)
+        _Empty ("Lost health colour", Color) = (0.11, 0.12, 0.14, 0.85)
     }
     SubShader
     {
@@ -24,7 +28,7 @@ Shader "TFTF/HudHealth"
             #include "UnityCG.cginc"
             struct appdata_t { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
             struct v2f { float4 vertex : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
-            fixed4 _Health, _Damage;
+            fixed4 _HealthBack, _HealthFront, _Damage, _Empty;
             v2f vert(appdata_t i)
             {
                 v2f o;
@@ -35,13 +39,24 @@ Shader "TFTF/HudHealth"
             }
             fixed4 frag(v2f i) : SV_Target
             {
-                float fromInner = 1.0 - i.uv.x;          // 0 at the inner edge, 1 at the outer edge
+                float fromPortrait = 1.0 - i.uv.x;       // 0 at the portrait end, 1 at the far end
                 float health = i.color.a;
                 float trail = max(i.color.g, health);
-                if (fromInner > trail) discard;
-                fixed3 c = (fromInner <= health) ? _Health.rgb : _Damage.rgb;
-                c = lerp(c, fixed3(1, 1, 1), saturate(i.color.r));
-                return fixed4(c, 1);
+                fixed4 c;
+                if (fromPortrait <= health)
+                {
+                    float t = saturate(fromPortrait / max(health, 0.001));
+                    c.rgb = lerp(_HealthBack.rgb, _HealthFront.rgb, t * t);
+                    // faint brushed streaks and a lighter top edge, as on the original bar
+                    c.rgb *= 0.97 + 0.03 * sin(i.uv.y * 40.0) + 0.08 * smoothstep(0.6, 1.0, i.uv.y);
+                    c.a = 1.0;
+                }
+                else if (fromPortrait <= trail)
+                    c = _Damage;
+                else
+                    c = _Empty;
+                c.rgb = lerp(c.rgb, fixed3(1, 1, 1), saturate(i.color.r) * step(fromPortrait, trail) * 0.8);
+                return c;
             }
             ENDCG
         }

@@ -74,6 +74,11 @@ step_assets() {  # non-script assets, audio, replacement shaders (the shell keep
   cp "$MONO310_DIR/unity/shaders/HudHealth.shader" "$N/Resources/Shader310/Hud_Health.shader"   # found by ShaderFallback under the original shader name
   cp "$MONO310_DIR/unity/shaders/HudHealth.shader" "$N/Resources/Shader310/EBG_UI_HudHealth.shader"   # the HealthBar material declares EBG/UI/HudHealth
   if [ "${TFTF_SHELL:-}" != 1 ]; then cp "$MONO310_DIR/unity/shaders/HudHealth.shader" "$N/Resources/ui/shaders/Hud_Health.shader"; fi   # keeps the ripped .meta guid the HealthBar material points at
+  for h in HudSpecial:Hud_Special HudSpecialGlow:Hud_Special_Glow; do   # special meter segments and the ready glow, same three names as above
+    cp "$MONO310_DIR/unity/shaders/${h%%:*}.shader" "$N/Resources/Shader310/${h#*:}.shader"
+    cp "$MONO310_DIR/unity/shaders/${h%%:*}.shader" "$N/Resources/Shader310/EBG_UI_${h%%:*}.shader"
+    if [ "${TFTF_SHELL:-}" != 1 ]; then cp "$MONO310_DIR/unity/shaders/${h%%:*}.shader" "$N/Resources/ui/shaders/${h#*:}.shader"; fi
+  done
   rm -rf "$N/Resources/TftfVr"
   if [ "$TFTF_VR" = 1 ]; then mkdir -p "$N/Resources/TftfVr"; cp "$MONO310_DIR"/unity/shaders/vr/*.shader "$N/Resources/TftfVr/"; fi   # the VR room (TftfVr)
 }
