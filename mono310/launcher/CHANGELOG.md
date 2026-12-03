@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [0.17](#017)
 - [0.16.1](#0161)
 - [0.16](#016)
 - [0.15](#015)
@@ -31,6 +32,20 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 0.17
+
+**New**
+
+- Crystals: the CRYSTALS menu lists the Ore-13, Bot and Spark crystals. Claim a free one, open it in the crystal room
+  and get its prize (Ore-13, a bot, or Spark). Free crystals come back on their 4-hour and 24-hour timers.
+- Base crystals: in the BASE view, tap a floating crystal to claim it, then tap OPEN to go to the crystal room.
+
+**Fixed**
+
+- The CRYSTALS screen stayed an empty dimmed overlay, and was empty again on later visits in the same session.
+- Claiming or opening a crystal hung on the loading screen: the content package now includes the crystal room and the
+  crystal models. Existing installs rebuild their content package once on first launch.
 
 ## 0.16.1
 

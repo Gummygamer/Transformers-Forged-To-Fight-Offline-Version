@@ -1051,6 +1051,113 @@ public class TftfBloom : MonoBehaviour
     replace_in(main, "EB/UI/Gacha/GachaPurchaseScreen.cs", "\t\tprivate bool _canRebuild;\n",
                "\t\tprivate bool _canRebuild;\n\n\t\tprotected override bool ForceDisableRecycling => true;\n",
                "P73 the crystal list screen is rebuilt on each visit")
+    # P74: fight HUD closer to the live game: each health bar shows the remaining health as a percentage at its portrait
+    # end (a copy of the HUD's rating label), bot names are in capitals, and the rarity stars are logged once per fight
+    # ([TFTFHUD]) because they do not show.
+    wr(main / "TftfHudExtras.cs", """using UnityEngine;
+
+public static class TftfHudExtras
+{
+	public static void SetPercent(HudHealthBar bar, float amount)
+	{
+		if (bar == null) return;
+		Transform fill = Find(bar.transform, "FillBar");
+		if (fill == null) return;
+		Transform t = fill.parent.Find("TftfPercent");
+		UILabel label = t != null ? t.GetComponent<UILabel>() : Create(bar, fill);
+		if (label == null) return;
+		int pct = amount <= 0.0011f ? 0 : Mathf.Clamp(Mathf.CeilToInt(amount * 100f - 0.01f), 1, 100);
+		label.text = pct + "%";
+		label.MarkAsChanged();
+	}
+
+	static Transform Find(Transform root, string name)
+	{
+		if (root.name == name) return root;
+		for (int i = 0; i < root.childCount; i++)
+		{
+			Transform f = Find(root.GetChild(i), name);
+			if (f != null) return f;
+		}
+		return null;
+	}
+
+	static UILabel Create(HudHealthBar bar, Transform fill)
+	{
+		UILabel src = null;
+		Transform p = bar.transform;
+		for (int i = 0; i < 6 && p != null && src == null; i++, p = p.parent)
+		{
+			foreach (UILabel l in p.GetComponentsInChildren<UILabel>(true))
+				if (l.name == "Rating") { src = l; break; }
+		}
+		if (src == null)
+		{
+			Debug.Log("[TFTFHUD] no label to copy for the health percentage");
+			return null;
+		}
+		GameObject go = Object.Instantiate(src.gameObject);
+		go.name = "TftfPercent";
+		for (int i = go.transform.childCount - 1; i >= 0; i--) Object.Destroy(go.transform.GetChild(i).gameObject);
+		foreach (MonoBehaviour mb in go.GetComponents<MonoBehaviour>())
+			if (!(mb is UILabel)) Object.Destroy(mb);
+		// a sibling of the fill, not its child: NGUI multiplies a child widget's alpha by its parent's, and the fill's alpha is the health
+		go.transform.SetParent(fill.parent, false);
+		go.layer = fill.gameObject.layer;
+		UILabel label = go.GetComponent<UILabel>();
+		label.pivot = UIWidget.Pivot.Center;
+		label.overflowMethod = UILabel.Overflow.ResizeFreely;
+		label.fontSize = 24;
+		label.depth = 650;
+		label.alpha = 1f;
+		label.color = new Color(0.9f, 0.97f, 1f, 1f);
+		TftfPercentPlacer placer = go.AddComponent<TftfPercentPlacer>();
+		placer.Fill = fill.GetComponent<UIWidget>();
+		placer.Place();
+		return label;
+	}
+
+	public static void LogStars(int rarity, UILabel stars)
+	{
+		if (stars == null) { Debug.Log("[TFTFHUD] stars label missing, rarity=" + rarity); return; }
+		Object font = stars.ambigiousFont;
+		Debug.Log("[TFTFHUD] stars rarity=" + rarity + " len=" + (stars.text == null ? -1 : stars.text.Length) + " active=" + stars.gameObject.activeInHierarchy +
+			" alpha=" + stars.alpha + " color=" + stars.color + " size=" + stars.width + "x" + stars.height + " fontSize=" + stars.fontSize + " font=" + (font == null ? "null" : font.name));
+	}
+}
+
+// Keeps the percentage at the portrait end of its bar: the end nearer the screen edge, so it is right for both fighters
+// however their bars are mirrored, and stays readable (never mirrored) while the HUD animates in.
+public class TftfPercentPlacer : MonoBehaviour
+{
+	public UIWidget Fill;
+
+	void LateUpdate() { Place(); }
+
+	public void Place()
+	{
+		if (Fill == null) return;
+		Vector3[] c = Fill.worldCorners;
+		Vector3 left = (c[0] + c[1]) * 0.5f, right = (c[2] + c[3]) * 0.5f;
+		Camera cam = NGUITools.FindCameraForLayer(gameObject.layer);
+		bool onLeft = cam != null ? cam.WorldToViewportPoint((left + right) * 0.5f).x < 0.5f : true;
+		Vector3 end = onLeft ? left : right, other = onLeft ? right : left;
+		if (cam != null && cam.WorldToViewportPoint(end).x > cam.WorldToViewportPoint(other).x == onLeft) { Vector3 x = end; end = other; other = x; }
+		transform.position = Vector3.Lerp(end, other, 0.15f);
+		Vector3 s = transform.parent != null ? transform.parent.lossyScale : Vector3.one;
+		transform.localScale = new Vector3(s.x < 0f ? -1f : 1f, s.y < 0f ? -1f : 1f, 1f);
+	}
+}
+""")
+    replace_in(main, "HudHealthBar.cs", "\t\tbase.SetNormalizedAmount(normalizedAmount);\n",
+               "\t\tbase.SetNormalizedAmount(normalizedAmount);\n\t\tTftfHudExtras.SetPercent(this, normalizedAmount);\n",
+               "P74 health bars show their percentage")
+    replace_in(main, "HudPlayerInfo.cs", "\t\t\tuILabel.text = fighterData.BotName;\n",
+               "\t\t\tuILabel.text = (fighterData.BotName ?? string.Empty).ToUpperInvariant();\n",
+               "P74 HUD bot names in capitals")
+    replace_in(main, "HudPlayerInfo.cs", "\t\t\tuILabel7.MarkAsChanged();\n",
+               "\t\t\tuILabel7.MarkAsChanged();\n\t\t\tTftfHudExtras.LogStars(fighterData.Rarity, uILabel7);\n",
+               "P74 HUD rarity stars logged")
     # P64 (shell only): PVPRaidFlow rebuilds its board after combat, unlike QuestFlow's ResumeBoard path.
     # Process the queued battlecomplete/fightlost/battle actions once the HUD is ready, including a retry after a loss.
     if os.environ.get("TFTF_SHELL") == "1":
