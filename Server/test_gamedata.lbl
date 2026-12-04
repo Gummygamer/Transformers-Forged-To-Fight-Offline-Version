@@ -143,6 +143,12 @@ function test_portrait_stays_short_art_base(): boolean
   field_text(bp, "img") == "optimus_c_tf" and field_text(bp, "mdl") == "optimusprime_cin_tf"
 end
 
+function test_character_generation_tags(): boolean
+  intent: test
+  let chars: Json = gamedata.build_characters()
+  field_text(jsonout.obj_get(chars, "optimusprime_cin_tf"), "gen") == "movie" and field_text(jsonout.obj_get(chars, "dinobot_bw_kabam"), "gen") == "bw" and field_text(jsonout.obj_get(chars, "grimlock_gs_mp08"), "gen") == "generations"
+end
+
 function has_prefix(names: a list of text, prefix: text): boolean
   intent: find
   mutable found: boolean = false
@@ -1065,6 +1071,7 @@ function main_group_1(): integer
   set failed = failed + report("test_non_override_model_id_is_the_full_bid", test_non_override_model_id_is_the_full_bid(), "non-override model id changed")
   set failed = failed + report("test_fte_optimus_uses_shipped_g1_mesh", test_fte_optimus_uses_shipped_g1_mesh(), "FTE Optimus G1 mesh or portrait was wrong")
   set failed = failed + report("test_fte_starscream_uses_shipped_g1_mesh", test_fte_starscream_uses_shipped_g1_mesh(), "FTE Starscream G1 mesh or portrait was wrong")
+  set failed = failed + report("test_character_generation_tags", test_character_generation_tags(), "character gen tag was wrong")
   set failed = failed + report("test_portrait_stays_short_art_base", test_portrait_stays_short_art_base(), "portrait base was wrong")
   set failed = failed + report("test_all_roster_portraits_ship_both_sizes", test_all_roster_portraits_ship_both_sizes(), "a portrait size was missing")
   set failed = failed + report("test_art_base_overrides_cover_only_irregular_roster_bots", test_art_base_overrides_cover_only_irregular_roster_bots(), "override coverage was wrong")

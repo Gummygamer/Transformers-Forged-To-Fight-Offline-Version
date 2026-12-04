@@ -499,6 +499,18 @@ end
   result
 end
 
+public function generation_tag(bid: text): text
+  intent: classify the bot generation from its bid for the transform sound and faction icon
+  let parts: a list of text = split(bid, "_")
+  if contains(parts, "cin") then
+  "movie"
+else if contains(parts, "bw") or contains(["rhinox", "waspinator"], unwrap_or(get(parts, 0), "")) then
+  "bw"
+else
+  "generations"
+end
+end
+
 public function display_name(bid: text): text
   intent: build
   let parts: a list of text = split(bid, "_")
@@ -610,7 +622,7 @@ public function build_characters(): Json
     let base: text = art_base(entry.bid)
     let name: text = display_name(entry.bid)
     let model: text = model_id(entry.bid)
-    let character: Json = jsonout.json_obj([pair_text("id", entry.bid), pair_text("name", name), pair_text("name_s", name), pair_text("sg", ""), pair_text("gen", entry.faction), pair_text("aip", ""), pair_text("sps", ""), pair_text("i", base), pair_text("img", base), pair_text("m", model), pair_text("mdl", model), pair_text("ma", base), pair_text("map_asset", base), pair_text("hc", entry.faction), pair_text("hero_colour", entry.faction)])
+    let character: Json = jsonout.json_obj([pair_text("id", entry.bid), pair_text("name", name), pair_text("name_s", name), pair_text("sg", ""), pair_text("gen", generation_tag(entry.bid)), pair_text("aip", ""), pair_text("sps", ""), pair_text("i", base), pair_text("img", base), pair_text("m", model), pair_text("mdl", model), pair_text("ma", base), pair_text("map_asset", base), pair_text("hc", entry.faction), pair_text("hero_colour", entry.faction)])
     set output = append(output, jsonout.json_pair(entry.bid, character))
   end
   jsonout.json_obj(concat(output, module_character_pairs()))
