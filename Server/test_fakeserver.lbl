@@ -345,7 +345,7 @@ function custom_story_quest_slots_found(quest_set: Json): boolean
   mutable motormaster_found: boolean = false
   for quest in quests do
     if jsonout.as_text(jsonout.obj_get(quest, "id")) == gamedata.custom_story_act3_qid() and jsonout.as_text(jsonout.obj_get(quest, "image")) == "bludge_gs" then set act3_found = true end
-    if jsonout.as_text(jsonout.obj_get(quest, "id")) == gamedata.custom_story_motormaster_qid() and jsonout.as_int(jsonout.obj_get(quest, "chapter")) == 2 then set motormaster_found = true end
+    if jsonout.as_text(jsonout.obj_get(quest, "id")) == gamedata.custom_story_motormaster_qid() and jsonout.as_int(jsonout.obj_get(quest, "chapter")) == 4 and jsonout.as_int(jsonout.obj_get(quest, "act")) == 1 then set motormaster_found = true end
   end
   act3_found and motormaster_found
 end

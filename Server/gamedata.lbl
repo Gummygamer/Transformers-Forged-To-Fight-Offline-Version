@@ -1547,7 +1547,8 @@ end
 
 function custom_story_summary_act_for(mission_id: text): integer
   intent: get the summary act of one custom story mission
-  if mission_id == custom_story_act3_qid() or mission_id == custom_story_standalone_qid() or mission_id == custom_story_motormaster_qid() then 3 else if mission_id == custom_story_act2_qid() then 2 else custom_story_summary_act() end
+  -- Every custom story mission belongs to the one story act; the missions are told apart by chapter.
+  custom_story_summary_act()
 end
 
 function custom_story_summary_mission_for(mission_id: text): integer
@@ -1557,7 +1558,7 @@ end
 
 function custom_story_summary_chapter_for(mission_id: text): integer
   intent: select the chapter number for a custom story mission
-  if mission_id == custom_story_motormaster_qid() then 2 else custom_story_summary_chapter() end
+  if mission_id == custom_story_motormaster_qid() then 4 else if mission_id == custom_story_act3_qid() or mission_id == custom_story_standalone_qid() then 3 else if mission_id == custom_story_act2_qid() then 2 else custom_story_summary_chapter() end
 end
 
 function custom_story_summary_name_for(mission_id: text): text
@@ -2410,10 +2411,8 @@ function build_linear_quest_map(qid: text): Json
   jsonout.json_obj([pair_text("hash", "qm_" ++ qid), pair_int("v", 1), pair_text("mapHash", "qm_" ++ qid), pair_int("gridDimension", quest_dim()), jsonout.json_pair("grid", linear_quest_grid(qid)), pair_int("walkableCount", quest_dim()), pair_int("visibleWalkableCount", quest_dim()), jsonout.json_pair("pathData", jsonout.json_list([jsonout.json_obj([jsonout.json_pair("path", linear_quest_path())])])), pair_int("overrideZoom", 0)])
 end
 
--- Scenery: a tile may carry renderTemplate {id, rot}: the board builder instantiates that prefab of the theme library (a landmass island
--- with its rocks and arches...) with its top-left corner on the tile. Without any, the board is the bare terrain material. The islands
--- are big, so the story boards are padded with non-walkable filler tiles to the right of and beyond the path and the islands sit on those:
--- the nodes keep their coordinates and are never covered.
+-- Scenery needs room: the story boards are padded with non-walkable filler tiles to the right of and beyond the path, so the
+-- nodes keep their coordinates while the scenery pieces (see scenery_anchors) sit around them.
 public function scenery_pad(): integer
   intent: how many filler rows and columns are added to a story board for its scenery
   6
@@ -2441,59 +2440,159 @@ function padded_row(row: Json): Json
   jsonout.json_list(tiles)
 end
 
-function tile_with_scenery(tile: Json, id: text): Json
-  intent: add the render template to a tile
-  jsonout.obj_set(tile, "renderTemplate", jsonout.json_obj([pair_text("id", id), pair_int("rot", 0)]))
+function tile_with_scenery(tile: Json, piece: Json): Json
+  intent: add the render template of a scenery piece to its anchor tile
+  jsonout.obj_set(tile, "renderTemplate", jsonout.json_obj([pair_text("id", jsonout.as_text(jsonout.obj_get(piece, "id"))), pair_int("rot", piece_rot(piece))]))
 end
 
-function scenery_at(x: integer, y: integer, dim: integer): text
-  intent: place landmass prefabs at the far edge of the padded board, away from story nodes
-  let side3: integer = dim + scenery_pad() - 3
-  let side4: integer = dim + scenery_pad() - 4
-  if x == 0 and y == side3 then
-    "qb_landmass_3x3_01"
-  else if x == side3 and y == 0 then
-    "qb_landmass_3x3_02"
-  else if x == side4 and y == side4 then
-    "qb_landmass_4x4_01"
-  else
-    ""
+function cell_key(x: integer, y: integer): text
+  intent: name one board cell as x,y
+  to_text(x) ++ "," ++ to_text(y)
+end
+
+function walkable_cells(rows: a list of Json): a list of text
+  intent: list the cells of the walkable tiles of a board
+  mutable cells: a list of text = []
+  mutable r: integer = 0
+  for row in rows do
+    mutable c: integer = 0
+    for tile in jsonout.list_items(row) do
+      if jsonout.obj_has(tile, "walkable") and jsonout.as_bool(jsonout.obj_get(tile, "walkable")) then
+        set cells = append(cells, cell_key(r, c))
+      end
+      set c = c + 1
+    end
+    set r = r + 1
   end
+  cells
 end
 
-function scenery_row(base_row: Json, r: integer, dim: integer): Json
-  intent: add the landmass render templates of the padded board row r
+function scenery_pieces(qid: text): a list of Json
+  intent: read the authored scenery pieces of one story quest from story_scenery.json
+  let quests: Json = jsonout.obj_get(load_data("story_scenery"), "quests")
+  if jsonout.obj_has(quests, qid) then jsonout.list_items(jsonout.obj_get(quests, qid)) else [] end
+end
+
+function piece_int(piece: Json, key: text): integer
+  intent: read one integer field of a scenery piece
+  jsonout.as_int(jsonout.obj_get(piece, key))
+end
+
+function piece_rot(piece: Json): integer
+  intent: read the rotation of a scenery piece, 0 when absent
+  if jsonout.obj_has(piece, "rot") then piece_int(piece, "rot") else 0 end
+end
+
+function piece_step(piece: Json): integer
+  intent: the direction a scenery footprint grows from its anchor, 1 at rot 0 and -1 at rot 180
+  if piece_rot(piece) == 180 then -1 else 1 end
+end
+
+function piece_cells(piece: Json): a list of text
+  intent: list the on-board cells a scenery piece covers, its footprint w by l grown from its anchor tile
+  mutable cells: a list of text = []
+  mutable i: integer = 0
+  while i < piece_int(piece, "w") do
+    mutable j: integer = 0
+    while j < piece_int(piece, "l") do
+      let cx: integer = piece_int(piece, "x") + i * piece_step(piece)
+      let cy: integer = piece_int(piece, "y") + j * piece_step(piece)
+      if cx >= 0 and cy >= 0 then set cells = append(cells, cell_key(cx, cy)) end
+      set j = j + 1
+    end
+    set i = i + 1
+  end
+  cells
+end
+
+function piece_on_board(piece: Json, n: integer): boolean
+  intent: check the anchor is on the board, and a rot 0 piece ends on it, a rot 180 piece may reach past the x=0 or y=0 edge
+  let x: integer = piece_int(piece, "x")
+  let y: integer = piece_int(piece, "y")
+  let rot: integer = piece_rot(piece)
+  x >= 0 and y >= 0 and x < n and y < n and (rot == 180 or (rot == 0 and x + piece_int(piece, "w") <= n and y + piece_int(piece, "l") <= n))
+end
+
+function piece_fits(piece: Json, n: integer, taken: a list of text): boolean
+  intent: check a scenery piece stays on the board and covers no node and no other piece
+  mutable fits: boolean = piece_on_board(piece, n)
+  for cell in piece_cells(piece) do
+    if contains(taken, cell) then set fits = false end
+  end
+  fits
+end
+
+-- A tile may carry renderTemplate {id, rot}: the board builder instantiates that prefab of the theme library (landmasses,
+-- landmarks such as outposts and temples, energon harvesters) with its top-left corner on the tile and its SlotDefinitions
+-- footprint along +x and +y. The pieces are authored in data/story_scenery.json (tools/gen_story_scenery.py); a piece that
+-- would cover a walkable tile, overlap another piece or leave the board is dropped, so nodes are never covered.
+function scenery_anchors(qid: text, rows: a list of Json, n: integer): a list of Json
+  intent: keep the authored scenery pieces of a quest that fit on its padded board
+  mutable taken: a list of text = walkable_cells(rows)
+  mutable kept: a list of Json = []
+  for piece in scenery_pieces(qid) do
+    if piece_fits(piece, n, taken) then
+      set taken = concat(taken, piece_cells(piece))
+      set kept = append(kept, piece)
+    end
+  end
+  kept
+end
+
+function anchor_at(anchors: a list of Json, x: integer, y: integer): a list of Json
+  intent: get the scenery piece anchored on a tile, as a list of zero or one piece
+  mutable found: a list of Json = []
+  for piece in anchors do
+    if piece_int(piece, "x") == x and piece_int(piece, "y") == y then set found = [piece] end
+  end
+  found
+end
+
+function scenery_row(base_row: Json, r: integer, anchors: a list of Json): Json
+  intent: add the render templates anchored on the padded board row r
   mutable tiles: a list of Json = []
   mutable c: integer = 0
   for tile in jsonout.list_items(base_row) do
-    let id: text = scenery_at(r, c, dim)
-    set tiles = append(tiles, if id == "" then tile else tile_with_scenery(tile, id) end)
+    let found: a list of Json = anchor_at(anchors, r, c)
+    set tiles = append(tiles, if length(found) == 0 then tile else tile_with_scenery(tile, unwrap_or(get(found, 0), tile)) end)
     set c = c + 1
   end
   jsonout.json_list(tiles)
 end
 
-function padded_grid(map: Json, dim: integer): Json
-  intent: the grid of a story board padded with filler tiles and carrying its scenery
+function padded_rows(map: Json, dim: integer): a list of Json
+  intent: the rows of a story board padded with filler tiles
   let n: integer = dim + scenery_pad()
   let old_rows: a list of Json = jsonout.list_items(jsonout.obj_get(map, "grid"))
   mutable rows: a list of Json = []
   mutable r: integer = 0
   while r < n do
-    let base_row: Json = if r < dim then padded_row(unwrap_or(get(old_rows, r), jsonout.json_list([]))) else filler_row(n) end
-    set rows = append(rows, scenery_row(base_row, r, dim))
+    set rows = append(rows, if r < dim then padded_row(unwrap_or(get(old_rows, r), jsonout.json_list([]))) else filler_row(n) end)
     set r = r + 1
   end
-  jsonout.json_list(rows)
+  rows
+end
+
+function padded_grid(map: Json, dim: integer, qid: text): Json
+  intent: the grid of a story board padded with filler tiles and carrying its scenery
+  let rows: a list of Json = padded_rows(map, dim)
+  let anchors: a list of Json = scenery_anchors(qid, rows, dim + scenery_pad())
+  mutable out: a list of Json = []
+  mutable r: integer = 0
+  for row in rows do
+    set out = append(out, scenery_row(row, r, anchors))
+    set r = r + 1
+  end
+  jsonout.json_list(out)
 end
 
 function map_with_scenery(map: Json, qid: text): Json
-  intent: pad a story board and place landmass prefabs on the padded tiles
+  intent: pad a story board and place its authored scenery pieces on the padded tiles
   let dim: integer = quest_dim_for(qid)
   if not is_custom_story_qid(qid) or dim > 5 then
     map
   else
-    jsonout.obj_set(jsonout.obj_set(map, "grid", padded_grid(map, dim)), "gridDimension", jsonout.json_int(dim + scenery_pad()))
+    jsonout.obj_set(jsonout.obj_set(map, "grid", padded_grid(map, dim, qid)), "gridDimension", jsonout.json_int(dim + scenery_pad()))
   end
 end
 
