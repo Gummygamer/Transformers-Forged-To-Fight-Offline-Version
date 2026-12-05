@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [0.18](#018)
 - [0.17.1](#0171)
 - [0.17](#017)
 - [0.16.1](#0161)
@@ -33,6 +34,17 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 0.18
+
+**New**
+
+- Story: the story is one act with four chapters (Bludgeon's Ambush, Resource Scanners, Bludgeon's Reckoning and Starscream's Device, Motormaster's Reckoning), with chapter names and the act image shown.
+- Story boards are dressed with theme landmarks, energon harvesters and landmasses.
+
+**Fixed**
+
+- Transform sound and faction icon follow the character's generation (movie, B&W, Generations).
 
 ## 0.17.1
 
