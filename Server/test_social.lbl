@@ -79,6 +79,24 @@ function same(actual: Json, expected: Json): boolean
   jsonout.encode_compact(actual) == jsonout.encode_compact(expected)
 end
 
+function stable_members(node: Json): Json
+  intent: remove variable login times from a roster when present
+  if not jsonout.obj_has(node, "members") or jsonout.type_name(jsonout.obj_get(node, "members")) != "list" then return node end
+  mutable members: a list of Json = []
+  for member in jsonout.list_items(jsonout.obj_get(node, "members")) do
+    let stable: Json = if jsonout.type_name(member) == "object" then jsonout.obj_remove(member, "login_time_last") else member end
+    set members = append(members, stable)
+  end
+  jsonout.obj_set(node, "members", jsonout.json_list(members))
+end
+
+function stable_alliance(reply: Json): Json
+  intent: remove variable login times from alliance reply rosters
+  let stable: Json = stable_members(reply)
+  let alliance: Json = jsonout.obj_get(stable, "alliance")
+  if jsonout.type_name(alliance) == "object" then jsonout.obj_set(stable, "alliance", stable_members(alliance)) else stable end
+end
+
 function first(node: Json, key: text): Json
   intent: read the first object from an array field
   unwrap_or(get(jsonout.list_items(jsonout.obj_get(node, key)), 0), jsonout.json_obj([]))
@@ -117,7 +135,29 @@ function default_offline(): boolean
   let refresh: Json = result("/alliances/refresh")
   let alliance: Json = jsonout.obj_get(account, "alliance")
   let offline: text = ave.alliance_id()
-  not file_exists(path_join(fakeserver.log_dir(), ".fakeserver-alliance.json")) and aid_of(account) == offline and same(alliance, jsonout.obj_get(refresh, "alliance")) and same(jsonout.obj_get(alliance, "members"), jsonout.obj_get(refresh, "members")) and same(refresh, result("/alliances/details")) and not jsonout.obj_has(refresh, "amri") and same(jsonout.obj_get(account, "chat"), chat.chat_config(offline)) and same(result("/chat/data"), chat.add_chat(jsonout.json_obj([])))
+  not file_exists(path_join(fakeserver.log_dir(), ".fakeserver-alliance.json")) and aid_of(account) == offline and same(jsonout.obj_remove(alliance, "members"), jsonout.obj_get(refresh, "alliance")) and social.field_text(member_at(refresh, 0), "uid") == social.field_text(member_at(alliance, 0), "uid") and same(stable_alliance(refresh), stable_alliance(result("/alliances/details"))) and not jsonout.obj_has(refresh, "amri") and same(jsonout.obj_get(account, "chat"), chat.chat_config(offline)) and same(result("/chat/data"), chat.add_chat(jsonout.json_obj([])))
+end
+
+function view_roster(reply: Json, expected: integer): boolean
+  intent: check the roster occurs only at the top level with correct counts
+  let alliance: Json = jsonout.obj_get(reply, "alliance")
+  let members: a list of Json = jsonout.list_items(jsonout.obj_get(reply, "members"))
+  if not jsonout.obj_has(reply, "members") or jsonout.type_name(jsonout.obj_get(reply, "members")) != "list" or jsonout.obj_has(alliance, "members") or length(members) != expected or social.number(alliance, "count", -1) != expected or social.number(alliance, "numMembers", -1) != expected then return false end
+  mutable seen: a list of text = []
+  for member in members do
+    let uid: text = social.id_field(member, "uid")
+    if uid == "" or contains(seen, uid) then return false end
+    set seen = append(seen, uid)
+  end
+  true
+end
+
+function offline_views(): boolean
+  intent: verify offline refresh and details return one current member
+  let refresh: Json = result("/alliances/refresh")
+  let details: Json = result("/alliances/details")
+  let last: integer = social.number(member_at(refresh, 0), "login_time_last", 0)
+  view_roster(refresh, 1) and view_roster(details, 1) and last >= floor(current_time_ms() / 1000) - 5 and last <= floor(current_time_ms() / 1000)
 end
 
 function mesh_created(created: Json, refresh: Json, account: Json): boolean
@@ -126,7 +166,7 @@ function mesh_created(created: Json, refresh: Json, account: Json): boolean
   let uid: integer = unwrap_or(to_integer(aid), 0)
   let leader: Json = member_at(refresh, 0)
   let alliance: Json = jsonout.obj_get(account, "alliance")
-  uid >= 3000000000000 and uid < 9007199254740992 and aid_of(account) == aid and same(created, refresh) and social.number(refresh, "amri", 0) == 30 and social.field_text(leader, "uid") == "1000000000001" and social.field_text(leader, "name") == "Test Commander" and social.field_text(leader, "rank") == "leader" and social.number(alliance, "count", 0) == 1 and jsonout.obj_has(alliance, "config") and jsonout.obj_has(alliance, "set") and same(leader, member_at(alliance, 0))
+  uid >= 3000000000000 and uid < 9007199254740992 and aid_of(account) == aid and same(stable_alliance(created), stable_alliance(refresh)) and social.number(refresh, "amri", 0) == 30 and social.field_text(leader, "uid") == "1000000000001" and social.field_text(leader, "name") == "Test Commander" and social.field_text(leader, "rank") == "leader" and social.number(alliance, "count", 0) == 1 and jsonout.obj_has(alliance, "config") and jsonout.obj_has(alliance, "set") and social.field_text(leader, "uid") == social.field_text(member_at(alliance, 0), "uid")
 end
 
 function create_test(): boolean
@@ -160,7 +200,11 @@ function find_test(): boolean
   let match_name: Json = send("/alliances/find", jsonout.parse_json("\{\"name\":\"vAnGuArD\",\"maxResults\":1\}"))
   let no_match: Json = send("/alliances/find", jsonout.parse_json("\{\"tag\":\"ZZZZ\",\"maxResults\":20\}"))
   let offline: text = ave.alliance_id()
-  search_has(found, aid) and search_has(found, offline) and search_has(recommended, aid) and search_has(recommended, offline) and social.number(recommended, "expiry", 0) >= current_time_ms() / 1000 and search_has(match_name, aid) and not search_has(no_match, aid) and length(jsonout.list_items(jsonout.obj_get(match_name, "alliances"))) == 1
+  mutable rosters: integer = 0
+  for entry in jsonout.list_items(jsonout.obj_get(recommended, "alliances")) do
+    if (social.id_field(entry, "uid") == aid or social.id_field(entry, "uid") == offline) and jsonout.type_name(jsonout.obj_get(entry, "members")) == "list" and length(jsonout.list_items(jsonout.obj_get(entry, "members"))) > 0 then set rosters = rosters + 1 end
+  end
+  rosters == 2 and search_has(found, aid) and search_has(found, offline) and search_has(recommended, aid) and search_has(recommended, offline) and social.number(recommended, "expiry", 0) >= current_time_ms() / 1000 and search_has(match_name, aid) and not search_has(no_match, aid) and length(jsonout.list_items(jsonout.obj_get(match_name, "alliances"))) == 1
 end
 
 function no_alliance(): boolean
@@ -237,7 +281,15 @@ function join_test(): boolean
   let synced: Json = sync_state([], [], [])
   let op: Json = first(synced, "outbox")
   let next: Json = sync_state([], [], [])
-  social.field_text(merged, "current") == "none" and aid_of(details) == aid and aid_of(joined) == aid and social.field_text(self, "uid") == "1000000000001" and social.field_text(self, "rank") == "member" and social.field_text(op, "op") == "join" and social.field_text(op, "aid") == aid and social.field_text(op, "leader") == "7000000000002" and social.number(synced, "changed", 0) > social.number(merged, "changed", 0) and same(jsonout.obj_get(next, "outbox"), jsonout.json_list([]))
+  view_roster(details, 1) and view_roster(joined, 2) and social.field_text(merged, "current") == "none" and aid_of(details) == aid and aid_of(joined) == aid and social.field_text(self, "uid") == "1000000000001" and social.field_text(self, "rank") == "member" and social.field_text(op, "op") == "join" and social.field_text(op, "aid") == aid and social.field_text(op, "leader") == "7000000000002" and social.number(synced, "changed", 0) > social.number(merged, "changed", 0) and same(jsonout.obj_get(next, "outbox"), jsonout.json_list([]))
+end
+
+function mesh_views(): boolean
+  intent: verify mesh refresh and details preserve the roster and current login
+  let refresh: Json = result("/alliances/refresh")
+  let details: Json = send("/alliances/details", aid_body(foreign_aid()))
+  let self: Json = member_at(refresh, 1)
+  view_roster(refresh, 2) and view_roster(details, 2) and social.number(self, "login_time_last", 0) >= floor(current_time_ms() / 1000) - 5
 end
 
 function foreign_rejoin(aid: text): boolean
@@ -329,6 +381,7 @@ function main(): nothing
   create_dir(fakeserver.log_dir())
   mutable failed: integer = existing_tests()
   set failed = failed + report("offline account, alliance and chat routes", default_offline())
+  set failed = failed + report("offline refresh and details roster", offline_views())
   set failed = failed + report("account rank values", account_ranks())
   set failed = failed + report("offline alliance operation begins", ave_smoke())
   set failed = failed + report("creation gates, local leader and mesh chat", create_test())
@@ -337,9 +390,10 @@ function main(): nothing
   set failed = failed + report("recommended mesh alliance has members", recommended_members())
   set failed = failed + report("bulk local and mesh profiles", bulk_test())
   set failed = failed + report("foreign join is optimistic and drains once", join_test())
+  set failed = failed + report("mesh refresh and details roster", mesh_views())
   set failed = failed + report("newer foreign record revokes membership", revoked_test())
   set failed = failed + report("leader sync, ranks and kick update versions", leader_test())
-  print(to_text(16 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(18 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 main()

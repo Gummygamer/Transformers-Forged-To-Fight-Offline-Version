@@ -3418,8 +3418,19 @@ end
 
 function alliance_payload(alliance: Json, roster: Json, interval: boolean): Json
   intent: return alliance data and the refresh interval when required
-  let result: Json = if jsonout.is_null(alliance) then jsonout.json_obj([]) else jsonout.json_obj([jsonout.json_pair("alliance", alliance), jsonout.json_pair("members", roster)]) end
+  let count: Json = jsonout.json_int(length(jsonout.list_items(roster)))
+  let result: Json = if jsonout.is_null(alliance) then jsonout.json_obj([]) else jsonout.json_obj([jsonout.json_pair("alliance", jsonout.obj_set(jsonout.obj_set(jsonout.obj_remove(alliance, "members"), "count", count), "numMembers", count)), jsonout.json_pair("members", roster)]) end
   if interval then jsonout.obj_set(result, "amri", jsonout.json_int(30)) else result end
+end
+
+function alliance_active_roster(roster: Json, uid: text): Json
+  intent: update the requesting member last login time
+  mutable members: a list of Json = []
+  let now: Json = jsonout.json_int(floor(current_time_ms() / 1000))
+  for member in jsonout.list_items(roster) do
+    set members = append(members, if social.id_field(member, "uid") == uid then jsonout.obj_set(member, "login_time_last", now) else member end)
+  end
+  jsonout.json_list(members)
 end
 
 function alliance_view(path: text, state: Json, aid: text, interval: boolean): text
@@ -3428,12 +3439,12 @@ function alliance_view(path: text, state: Json, aid: text, interval: boolean): t
   let data: Json = alliance_config()
   if aid == ave.alliance_id() then
     let offline: Json = alliance_for_path(path, data)
-    return compact_envelope(alliance_payload(offline, jsonout.obj_get(offline, "members"), interval))
+    return compact_envelope(alliance_payload(offline, alliance_active_roster(jsonout.obj_get(offline, "members"), alliance_session(path).uid), interval))
   end
   let doc: Json = social.document(state, aid)
   if social.field_text(doc, "aid") == "" then return alliance_error("Alliance not found.") end
   let session: Session = alliance_session(path)
-  let roster: Json = social.wire_members(state, doc, session.uid, session.name)
+  let roster: Json = alliance_active_roster(social.wire_members(state, doc, session.uid, session.name), session.uid)
   -- The client appends the top level roster after constructing the alliance.
   compact_envelope(alliance_payload(mesh_alliance(doc, data, roster), roster, interval))
 end
