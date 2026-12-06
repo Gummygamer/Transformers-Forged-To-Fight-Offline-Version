@@ -88,6 +88,70 @@ function test_alliance_rank(): boolean
   jsonout.as_text(jsonout.obj_get(member, "rank")) == "leader"
 end
 
+function response_result(path: text, body: text): Json
+  intent: read a dynamic response result
+  jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic(path, body)), "result")
+end
+
+function test_begin(): boolean
+  intent: start an operation and inspect its battlegroup
+  let result: Json = response_result("/quests/quest-begin/ave-normal", "\{\"setId\":\"ave_offline_operation\",\"difficulty\":0\}")
+  let quest: Json = jsonout.obj_get(jsonout.obj_get(result, "activeQuests"), "ave-normal")
+  let instance: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(quest, "instances")), 0), jsonout.json_obj([]))
+  let rows: a list of Json = jsonout.list_items(jsonout.obj_get(jsonout.obj_get(instance, "map"), "grid"))
+  let row: a list of Json = jsonout.list_items(unwrap_or(get(rows, 0), jsonout.json_list([])))
+  let tile: Json = unwrap_or(get(row, 1), jsonout.json_obj([]))
+  jsonout.as_text(jsonout.obj_get(quest, "category")) == "AvE" and jsonout.as_text(jsonout.obj_get(jsonout.obj_get(instance, "data"), "id")) == "ave-normal" and jsonout.as_text(jsonout.obj_get(jsonout.obj_get(instance, "data"), "theme")) != "" and jsonout.as_bool(jsonout.obj_get(tile, "walkable")) and length(jsonout.list_items(jsonout.obj_get(tile, "links"))) > 0 and jsonout.obj_keys_count(jsonout.obj_get(jsonout.obj_get(instance, "progression"), "users")) == 0
+end
+
+function test_join(): boolean
+  intent: join and verify the user and team
+  let result: Json = response_result("/quests/quest-join/ave-normal-0", "\{\"tm0\":\"optimusprime_cin_tf\"\}")
+  let user: Json = jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(result, "progression"), "users"), gamedata.local_uid())
+  jsonout.obj_has(jsonout.obj_get(user, "team"), "optimusprime_cin_tf")
+end
+
+function test_refresh(): boolean
+  intent: inspect active quest resync and grouped refresh responses
+  let active: Json = response_result("/quests/quest-active?categories.0=AvE", "")
+  let quests: Json = jsonout.obj_get(active, "activeQuests")
+  let resync: Json = response_result("/quests/quest-resync/avx/?qid=ave-normal-0", "")
+  let update: Json = jsonout.obj_get(jsonout.obj_get(resync, "quests"), "ave-normal-0")
+  let refresh: Json = response_result("/autorefresh/ave/refresh", "")
+  let category: Json = jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(refresh, "ave"), "progression"), "AvE")
+  jsonout.obj_has(quests, "ave-normal") and jsonout.obj_has(jsonout.obj_get(update, "progression"), "users") and jsonout.obj_has(category, "ave-normal")
+end
+
+function test_fights(): boolean
+  intent: move through every encounter and complete the operation
+  mutable good: boolean = true
+  mutable index: integer = 0
+  while index < 10 do
+    let move: Json = response_result("/quests/quest-movedir/ave-normal-0/1/0", "")
+    let fight: text = fakeserver.dynamic("/matches/resolve-match/quests_fight", "\{\"qid\":\"ave-normal-0\",\"result\":\"WON\"\}")
+    if length(jsonout.list_items(jsonout.obj_get(move, "results"))) != 2 or not contains_text(fight, "battlecomplete") then set good = false end
+    if index == 9 and not contains_text(fight, "questcomplete") then set good = false end
+    set index = index + 1
+  end
+  let active: Json = response_result("/quests/quest-active", "\{\"categories\":[\"AvE\"]\}")
+  let quest: Json = jsonout.obj_get(jsonout.obj_get(active, "activeQuests"), "ave-normal")
+  let instance: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(quest, "instances")), 0), jsonout.json_obj([]))
+  good and length(jsonout.list_items(jsonout.obj_get(jsonout.obj_get(instance, "progression"), "cleared"))) == 10
+end
+
+function test_history(): boolean
+  intent: check the empty historical results array
+  jsonout.type_name(response_result("/quests/quest-historical-results/ave", "")) == "list"
+end
+
+function test_quit_restart(): boolean
+  intent: quit and start another difficulty with fresh progress
+  let ignored: text = fakeserver.dynamic("/quests/quest-quit/ave-normal-0", "")
+  let result: Json = response_result("/quests/quest-begin/ave-master", "\{\}")
+  let quest: Json = jsonout.obj_get(jsonout.obj_get(result, "activeQuests"), "ave-master")
+  jsonout.as_text(jsonout.obj_get(quest, "category")) == "AvE"
+end
+
 function main(): nothing
   intent: run the alliance operation tests
   mutable failed: integer = 0
@@ -95,7 +159,13 @@ function main(): nothing
   set failed = failed + report("quests", test_quests())
   set failed = failed + report("entitlements", test_entitlements())
   set failed = failed + report("alliance rank", test_alliance_rank())
-  print(to_text(4 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  set failed = failed + report("begin", test_begin())
+  set failed = failed + report("join", test_join())
+  set failed = failed + report("refresh", test_refresh())
+  set failed = failed + report("fights", test_fights())
+  set failed = failed + report("history", test_history())
+  set failed = failed + report("quit and restart", test_quit_restart())
+  print(to_text(10 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 

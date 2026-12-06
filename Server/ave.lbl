@@ -1,0 +1,50 @@
+use jsonout
+use gamedata
+
+public function is_qid(qid: text): boolean
+  intent: identify an offline operation or its battlegroup
+  qid == "ave-normal" or qid == "ave-heroic" or qid == "ave-master" or qid == "ave-normal-0" or qid == "ave-heroic-0" or qid == "ave-master-0"
+end
+
+public function base_qid(qid: text): text
+  intent: remove the battlegroup suffix
+  if ends_with(qid, "-0") then substring(qid, 0, text_length(qid) - 2) else qid end
+end
+
+public function start(qid: text, difficulty: Json, now: integer): Json
+  intent: create a fresh operation state
+  jsonout.json_obj([jsonout.json_pair("qid", jsonout.json_text(base_qid(qid))), jsonout.json_pair("difficulty", difficulty), jsonout.json_pair("t", jsonout.json_int(now)), jsonout.json_pair("x", jsonout.json_int(0)), jsonout.json_pair("y", jsonout.json_int(1)), jsonout.json_pair("team", jsonout.json_list([])), jsonout.json_pair("joined", jsonout.json_bool(false)), jsonout.json_pair("pending", jsonout.json_bool(false)), jsonout.json_pair("completed", jsonout.json_bool(false)), jsonout.json_pair("cleared", jsonout.json_list([]))])
+end
+
+public function team(state: Json): a list of text
+  intent: read the joined squad
+  mutable out: a list of text = []
+  for item in jsonout.list_items(jsonout.obj_get(state, "team")) do
+    set out = append(out, jsonout.as_text(item))
+  end
+  out
+end
+
+public function progression(state: Json): Json
+  intent: build the operation progression for the story board
+  let x: integer = jsonout.as_int(jsonout.obj_get(state, "x"))
+  let y: integer = jsonout.as_int(jsonout.obj_get(state, "y"))
+  let saved: Json = gamedata.build_quest_progression_with_cleared("1.1.1", x, y, team(state), jsonout.obj_get(state, "cleared"))
+  let battle: Json = gamedata.build_quest_movedir("1.1.1", 1, 0, x - 1, y, team(state))
+  let p: Json = if jsonout.as_bool(jsonout.obj_get(state, "pending")) then jsonout.obj_set(jsonout.obj_get(battle, "progression"), "cleared", jsonout.obj_get(state, "cleared")) else saved end
+  if jsonout.as_bool(jsonout.obj_get(state, "joined")) then p else jsonout.obj_set(p, "users", jsonout.json_obj([])) end
+end
+
+public function active(state: Json, summary: Json): Json
+  intent: build a single alliance battlegroup with its story board
+  let qid: text = jsonout.as_text(jsonout.obj_get(state, "qid"))
+  let source: Json = gamedata.build_quest_begin_with_cleared("1.1.1", "ave_offline_operation", team(state), jsonout.as_int(jsonout.obj_get(state, "x")), jsonout.as_int(jsonout.obj_get(state, "y")), jsonout.obj_get(state, "cleared"))
+  let old: Json = jsonout.obj_get(jsonout.obj_get(source, "activeQuests"), "1.1.1")
+  let inst: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(old, "instances")), 0), jsonout.json_obj([]))
+  let instance: Json = jsonout.obj_set(jsonout.obj_set(inst, "id", jsonout.json_text(qid ++ "-0")), "qid", jsonout.json_text(qid ++ "-0"))
+  let updated: Json = jsonout.obj_set(jsonout.obj_set(instance, "data", jsonout.obj_set(summary, "setId", jsonout.json_text("ave_offline_operation"))), "progression", progression(state))
+  let parent: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(old, "category", jsonout.json_text("AvE")), "mode", jsonout.json_text("ave")), "data", summary)
+  let named: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(parent, "qid", jsonout.json_text(qid)), "id", jsonout.json_text(qid)), "t", jsonout.obj_get(state, "t"))
+  let identified: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(named, "uniqueId", jsonout.json_text(qid)), "_id", jsonout.json_text(qid)), "aid", jsonout.json_text("offline-alliance")), "hash", jsonout.json_text("offline-ave-operation"))
+  jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([jsonout.json_pair(qid, jsonout.obj_set(identified, "instances", jsonout.json_list([updated])))]))])
+end
