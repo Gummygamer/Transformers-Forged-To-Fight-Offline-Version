@@ -93,6 +93,48 @@ function response_result(path: text, body: text): Json
   jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic(path, body)), "result")
 end
 
+function reset_operation(): nothing
+  intent: clear the operation state for an independent test
+  create_dir(fakeserver.log_dir())
+  write_file(path_join(fakeserver.log_dir(), ".fakeserver-ave.json"), "\{\}")
+end
+
+function test_empty_refresh(): boolean
+  intent: check both refresh routes with no operation
+  reset_operation()
+  let refresh: Json = response_result("/autorefresh/ave/refresh", "")
+  let grouped: Json = response_result("/autorefresh/grouprefresh?groups.0.name=ave", "")
+  let update: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(grouped, "updates")), 0), jsonout.json_obj([]))
+  jsonout.type_name(jsonout.obj_get(refresh, "ave")) == "object" and not jsonout.obj_has(jsonout.obj_get(refresh, "ave"), "progression") and jsonout.as_text(jsonout.obj_get(update, "name")) == "ave" and not jsonout.obj_has(jsonout.obj_get(update, "ave"), "progression")
+end
+
+function test_empty_routes(): boolean
+  intent: check operation routes without an active operation
+  reset_operation()
+  let active: Json = response_result("/quests/quest-active?categories.0=AvE", "")
+  let resync: Json = response_result("/quests/quest-resync/avx/?qid=ave-normal-0", "")
+  let join: Json = response_result("/quests/quest-join/ave-normal-0", "\{\}")
+  let move: Json = response_result("/quests/quest-movedir/ave-normal-0/1/0", "")
+  let fight: Json = response_result("/matches/resolve-match/quests_fight", "\{\"qid\":\"ave-normal-0\"\}")
+  jsonout.obj_keys_count(jsonout.obj_get(active, "activeQuests")) == 0 and jsonout.obj_keys_count(jsonout.obj_get(resync, "quests")) == 0 and jsonout.type_name(join) == "object" and jsonout.type_name(move) == "object" and jsonout.type_name(fight) == "object" and test_history()
+end
+
+function operation_from_file(name: text): Json
+  intent: find the offline operation set in a quest list
+  mutable found: Json = jsonout.json_obj([])
+  for item in jsonout.list_items(file_result(name)) do
+    if jsonout.as_text(jsonout.obj_get(item, "setId")) == "ave_offline_operation" then set found = item end
+  end
+  found
+end
+
+function test_plain_quests(): boolean
+  intent: compare the plain operation set to the mono profile
+  let plain: Json = operation_from_file("GET__quests_quest-list.json")
+  let mono: Json = operation_from_file("GET__quests_quest-list.mono310.json")
+  operation_ok(plain) and jsonout.encode_compact(plain) == jsonout.encode_compact(mono)
+end
+
 function test_begin(): boolean
   intent: start an operation and inspect its battlegroup
   let result: Json = response_result("/quests/quest-begin/ave-normal", "\{\"setId\":\"ave_offline_operation\",\"difficulty\":0\}")
@@ -155,6 +197,9 @@ end
 function main(): nothing
   intent: run the alliance operation tests
   mutable failed: integer = 0
+  set failed = failed + report("empty refresh", test_empty_refresh())
+  set failed = failed + report("empty routes", test_empty_routes())
+  set failed = failed + report("plain quests", test_plain_quests())
   set failed = failed + report("event", test_event())
   set failed = failed + report("quests", test_quests())
   set failed = failed + report("entitlements", test_entitlements())
@@ -165,7 +210,7 @@ function main(): nothing
   set failed = failed + report("fights", test_fights())
   set failed = failed + report("history", test_history())
   set failed = failed + report("quit and restart", test_quit_restart())
-  print(to_text(10 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(13 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 

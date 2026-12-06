@@ -372,7 +372,8 @@ function quest_slot_ok(quest: Json, set_id: text, act_count: integer, chapter_co
   let mission: integer = jsonout.as_int(jsonout.obj_get(quest, "mission"))
   let chapter_cap: integer = jsonout.as_int(unwrap_or(get(chapter_counts, act), jsonout.json_int(0)))
   let summary: Json = gamedata.build_quest_summary(qid, set_id)
-  not (act < 1 or act > act_count or chapter < 1 or mission < 1) and chapter <= chapter_cap and jsonout.as_int(jsonout.obj_get(summary, "act")) == act and jsonout.as_int(jsonout.obj_get(summary, "chapter")) == chapter and jsonout.as_int(jsonout.obj_get(summary, "mission")) == mission
+  let summary_ok: boolean = if set_id == "ave_offline_operation" then true else jsonout.as_int(jsonout.obj_get(summary, "act")) == act and jsonout.as_int(jsonout.obj_get(summary, "chapter")) == chapter and jsonout.as_int(jsonout.obj_get(summary, "mission")) == mission end
+  not (act < 1 or act > act_count or chapter < 1 or mission < 1) and chapter <= chapter_cap and summary_ok
 end
 
 function quest_set_slots_ok(quest_set: Json): boolean

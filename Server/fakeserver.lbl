@@ -2821,8 +2821,9 @@ function ave_group_data(): Json
   intent: provide the current operation progression to the manager
   let state: Json = ave_load()
   let qid: text = json_text_or(state, "qid", "")
+  if qid == "" then return jsonout.json_obj([]) end
   let summary: Json = jsonout.json_obj([jsonout.json_pair("cleared", jsonout.obj_get(state, "cleared")), jsonout.json_pair("completed", jsonout.obj_get(state, "completed")), pair_int("visibleClearedCount", length(jsonout.list_items(jsonout.obj_get(state, "cleared"))))])
-  if qid == "" then jsonout.json_obj([]) else jsonout.json_obj([jsonout.json_pair("progression", jsonout.json_obj([jsonout.json_pair("AvE", jsonout.json_obj([jsonout.json_pair(qid, summary)]))]))]) end
+  jsonout.json_obj([jsonout.json_pair("progression", jsonout.json_obj([jsonout.json_pair("AvE", jsonout.json_obj([jsonout.json_pair(qid, summary)]))]))])
 end
 
 function ave_group_update(): Json
@@ -2848,7 +2849,8 @@ end
 function ave_join(p: text, req: Json): text
   intent: join the active battlegroup with the posted squad
   let state: Json = ave_load()
-  if not ave.is_qid(last_segment(p)) or ave.base_qid(last_segment(p)) != json_text_or(state, "qid", "") then return "" end
+  if not ave.is_qid(last_segment(p)) then return "" end
+  if ave.base_qid(last_segment(p)) != json_text_or(state, "qid", "") then return spaced_envelope(jsonout.json_obj([])) end
   mutable members: a list of Json = []
   for member in posted_team(req) do
     set members = append(members, jsonout.json_text(member))
@@ -2895,7 +2897,7 @@ function ave_move(p: text): text
   intent: route a move for the active operation
   let qid: text = movedir_qid(p)
   let state: Json = ave_load()
-  if not ave.is_qid(qid) or ave.base_qid(qid) != json_text_or(state, "qid", "") then "" else ave_move_reply(state, movedir_dx(p), movedir_dy(p)) end
+  if not ave.is_qid(qid) then "" else if ave.base_qid(qid) != json_text_or(state, "qid", "") then spaced_envelope(jsonout.json_obj([])) else ave_move_reply(state, movedir_dx(p), movedir_dy(p)) end
 end
 
 function ave_fight_state(state: Json, won: boolean, final_boss: boolean): Json
@@ -2926,7 +2928,7 @@ function ave_resync(req: Json): text
   intent: return progression keyed by the battlegroup id
   let qid: text = json_text_or(req, "qid", "")
   let state: Json = ave_load()
-  if not ave.is_qid(qid) or ave.base_qid(qid) != json_text_or(state, "qid", "") then "" else
+  if not ave.is_qid(qid) or ave.base_qid(qid) != json_text_or(state, "qid", "") then spaced_envelope(jsonout.json_obj([jsonout.json_pair("quests", jsonout.json_obj([]))])) else
     spaced_envelope(jsonout.json_obj([jsonout.json_pair("quests", jsonout.json_obj([jsonout.json_pair(qid, jsonout.json_obj([jsonout.json_pair("progression", ave.progression(state))]))]))]))
   end
 end
@@ -2942,6 +2944,11 @@ function ave_matches(qid: text): boolean
   ave.is_qid(qid) and ave.base_qid(qid) == json_text_or(ave_load(), "qid", "")
 end
 
+function ave_fight_route(req: Json): text
+  intent: resolve an active operation fight or return an empty result
+  if ave_matches(json_text_or(req, "qid", "")) then ave_fight_reply(ave_load(), req) else spaced_envelope(jsonout.json_obj([])) end
+end
+
 function ave_dynamic(path: text, p: text, btxt: text): text
   intent: answer operation endpoints and leave other quests alone
   let req: Json = request_object(btxt)
@@ -2951,7 +2958,7 @@ function ave_dynamic(path: text, p: text, btxt: text): text
   else if contains_text(p, "/quests/quest-quit/") and ave_matches(last_segment(p)) then
     ave_save(jsonout.json_obj([]))
     spaced_envelope(jsonout.json_obj([]))
-  else if contains_text(p, "/matches/resolve-match/quests_fight") and ave_matches(json_text_or(req, "qid", "")) then ave_fight_reply(ave_load(), req)
+  else if contains_text(p, "/matches/resolve-match/quests_fight") and ave.is_qid(json_text_or(req, "qid", "")) then ave_fight_route(req)
   else if (ends_with(p, "/quests/quest-historical-results/AvE") or ends_with(p, "/quests/quest-historical-results/ave")) then spaced_envelope(jsonout.json_list([]))
   else if ends_with(p, "/quests/quest-resync/avx/") then ave_resync_path(path, req)
   else if ends_with(p, "/quests/quest-active") and (contains_text(btxt, "AvE") or contains_text(path, "AvE")) then spaced_envelope(ave_active(ave_load()))
