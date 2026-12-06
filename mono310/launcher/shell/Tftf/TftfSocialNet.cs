@@ -56,6 +56,7 @@ public static class TftfSocialNet
     {
         string id = S(item, "id"); long ts = N(item["ts"]);
         if (room.Length == 0 || id.Length == 0 || S(item, "uid").Length == 0 || S(item, "name").Length == 0 || S(item, "text").Length == 0 || !(item["attributes"] is JObj) || ts < Now() - 604800 || ts > Now() + 300 || S(item, "channel") != room) return false;
+        item["filtered"] = S(item, "text");
         List<JObj> list; if (!Rooms.TryGetValue(room, out list)) Rooms[room] = list = new List<JObj>();
         list.RemoveAll(x => N(x["ts"]) < Now() - 604800);
         if (list.Exists(x => S(x, "id") == id)) return false;

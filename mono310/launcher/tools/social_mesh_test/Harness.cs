@@ -29,7 +29,7 @@ class Harness
         public void Garbage() { byte[] b={0x81,0};stream.Write(b,0,b.Length); Check(stream.ReadByte()==-1,"garbage closes client"); }
         public void Dispose(){client.Close();}
     }
-    static JObj Push(Peer p,string text) {var a=p.Receive();Check(Convert.ToInt32(a[0])==0 && (string)a[2]=="global","push frame");var item=(JObj)((List<object>)a[3])[0];Check((string)item["text"]==text,"push text");return item;}
+    static JObj Push(Peer p,string text) {var a=p.Receive();Check(Convert.ToInt32(a[0])==0 && (string)a[2]=="global","push frame");var item=(JObj)((List<object>)a[3])[0];Check((string)item["text"]==text,"push text");Check((string)item["filtered"]==text,"push filtered");return item;}
     static void Join(Peer p) {p.Send(A(0,1,"join",A("global",O("history",true,"limit",100))));var a=p.Receive();Check(a[3] is List<object>,"join array");}
     static void Records(string root)
     {
@@ -92,7 +92,7 @@ class Harness
                 a.Frame(9,Encoding.UTF8.GetBytes("ping"));int op;Check(Encoding.UTF8.GetString(a.FrameRead(out op))=="ping" && op==10,"ping pong");
                 b.Garbage();a.Send(A(0,4,"join",A("global",new JObj())));Check(a.Receive()[3] is List<object>,"other client survives");
             }
-            TftfSocialNet.Stop();TftfSocialNet.Start(args[0]);using(var p=new Peer()) {p.Send(A(0,1,"join",A("global",new JObj())));var items=(List<object>)p.Receive()[3];Check(items.Count==2 && (string)((JObj)items[0])["text"]=="delivered" && (string)((JObj)items[1])["text"]=="hello","persistence newest first");}
+            TftfSocialNet.Stop();TftfSocialNet.Start(args[0]);using(var p=new Peer()) {p.Send(A(0,1,"join",A("global",new JObj())));var items=(List<object>)p.Receive()[3];Check(items.Count==2 && (string)((JObj)items[0])["text"]=="delivered" && (string)((JObj)items[1])["text"]=="hello","persistence newest first");Check((string)((JObj)items[0])["filtered"]==(string)((JObj)items[0])["text"] && (string)((JObj)items[1])["filtered"]==(string)((JObj)items[1])["text"],"history filtered");}
             TftfSocialNet.Stop();return 0;
         } catch(Exception e) {Console.Error.WriteLine(e);TftfSocialNet.Stop();return 1;}
     }
