@@ -792,6 +792,21 @@ public function obj_keys(node: Json): a list of text
   end
 end
 
+public function obj_remove(node: Json, key: text): Json
+  intent: remove a key while preserving the order of the other pairs
+  match node
+    when JObj { pairs } then
+      mutable result: a list of Pair = []
+      for pair in pairs do
+        if pair.k != key then set result = append(result, pair) end
+      end
+      json_obj(result)
+    otherwise then
+      fail("obj_remove expected object")
+      json_null()
+  end
+end
+
 public function obj_keys_count(node: Json): integer
   intent: get
   match node

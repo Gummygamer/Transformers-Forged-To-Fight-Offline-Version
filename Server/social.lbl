@@ -1,0 +1,450 @@
+-- Alliance state and mesh document transitions. Callers supply the clock and persist the result.
+use jsonout
+use ave
+
+function ptext(key: text, value: text): Pair
+  intent: build a text pair
+  jsonout.json_pair(key, jsonout.json_text(value))
+end
+
+function pint(key: text, value: integer): Pair
+  intent: build an integer pair
+  jsonout.json_pair(key, jsonout.json_int(value))
+end
+
+public function field_text(node: Json, key: text): text
+  intent: read a text field or return empty text
+  if jsonout.type_name(node) != "object" then return "" end
+  let value: Json = jsonout.obj_get(node, key)
+  if jsonout.type_name(value) == "text" then jsonout.as_text(value) else "" end
+end
+
+public function id_field(node: Json, key: text): text
+  intent: accept an ID as text or an integer
+  let value: Json = jsonout.obj_get(node, key)
+  if jsonout.type_name(value) == "int" then to_text(jsonout.as_int(value)) else field_text(node, key) end
+end
+
+public function number(node: Json, key: text, fallback: integer): integer
+  intent: read an integer field or its fallback
+  let value: Json = jsonout.obj_get(node, key)
+  if jsonout.type_name(value) == "int" then jsonout.as_int(value) else fallback end
+end
+
+public function flag(node: Json, key: text): boolean
+  intent: read an enabled boolean field
+  let value: Json = jsonout.obj_get(node, key)
+  jsonout.type_name(value) == "bool" and jsonout.as_bool(value)
+end
+
+function items(node: Json, key: text): a list of Json
+  intent: read a list field or an empty list
+  let value: Json = jsonout.obj_get(node, key)
+  if jsonout.type_name(value) == "list" then jsonout.list_items(value) else [] end
+end
+
+function object_field(node: Json, key: text): Json
+  intent: read an object field or an empty object
+  let value: Json = jsonout.obj_get(node, key)
+  if jsonout.type_name(value) == "object" then value else jsonout.json_obj([]) end
+end
+
+public function initial(): Json
+  intent: start with the offline alliance and empty mesh state
+  jsonout.json_obj([ptext("mesh_uid", ""), ptext("name", ""), ptext("current", "offline"), jsonout.json_pair("records", jsonout.json_obj([])), jsonout.json_pair("outbox", jsonout.json_list([])), jsonout.json_pair("joins", jsonout.json_obj([])), pint("changed", 0)])
+end
+
+public function current(state: Json): text
+  intent: read the selected alliance or offline default
+  let selected: text = field_text(state, "current")
+  if selected == "" then "offline" else selected end
+end
+
+function select_alliance(state: Json, aid: text): Json
+  intent: select the current alliance
+  jsonout.obj_set(state, "current", jsonout.json_text(aid))
+end
+
+function records(state: Json): Json
+  intent: read cached alliance documents
+  object_field(state, "records")
+end
+
+public function document(state: Json, aid: text): Json
+  intent: look up a cached alliance by ID
+  object_field(records(state), aid)
+end
+
+public function known(state: Json): a list of Json
+  intent: list the cached alliance documents
+  let cached: Json = records(state)
+  mutable docs: a list of Json = []
+  for aid in jsonout.obj_keys(cached) do
+    set docs = append(docs, jsonout.obj_get(cached, aid))
+  end
+  docs
+end
+
+public function available(doc: Json): boolean
+  intent: check that a document has an ID and has not dissolved
+  field_text(doc, "aid") != "" and not flag(doc, "dissolved")
+end
+
+public function current_aid(state: Json): text
+  intent: return the selected alliance ID for the client
+  let selected: text = current(state)
+  if selected == "offline" then ave.alliance_id()
+  else if available(document(state, selected)) then selected
+  else "" end
+end
+
+function oldest_record(cached: Json): text
+  intent: find the earliest created alliance document
+  mutable oldest: text = ""
+  mutable created: integer = 0
+  for aid in jsonout.obj_keys(cached) do
+    let at: integer = number(jsonout.obj_get(cached, aid), "created", 0)
+    if oldest == "" or at < created then
+      set oldest = aid
+      set created = at
+    end
+  end
+  oldest
+end
+
+function cap_records(cached: Json): Json
+  intent: keep the newest two hundred fifty six alliance documents
+  mutable kept: Json = cached
+  while jsonout.obj_keys_count(kept) > 256 do
+    set kept = jsonout.obj_remove(kept, oldest_record(kept))
+  end
+  kept
+end
+
+public function store_document(state: Json, doc: Json): Json
+  intent: store an updated alliance document within the cache limit
+  let cached: Json = jsonout.obj_set(records(state), field_text(doc, "aid"), doc)
+  jsonout.obj_set(state, "records", cap_records(cached))
+end
+
+function members(doc: Json): a list of Json
+  intent: list the confirmed mesh members
+  items(doc, "members")
+end
+
+public function member(doc: Json, uid: text): Json
+  intent: look up a mesh member by ID
+  if uid != "" then
+    for entry in members(doc) do
+      if field_text(entry, "uid") == uid then return entry end
+    end
+  end
+  jsonout.json_obj([])
+end
+
+function has_member(doc: Json, uid: text): boolean
+  intent: check whether a mesh ID is a confirmed member
+  field_text(member(doc, uid), "uid") != ""
+end
+
+function make_member(uid: text, name: text, rank: text, joined: integer): Json
+  intent: build a member record for a mesh document
+  jsonout.json_obj([ptext("uid", uid), ptext("name", name), ptext("rank", rank), pint("joined", joined)])
+end
+
+function pending(state: Json, aid: text): integer
+  intent: read the start time of a pending join
+  number(object_field(state, "joins"), aid, 0)
+end
+
+function visible_members(state: Json, doc: Json): a list of Json
+  intent: include the local member while the current join is pending
+  let uid: text = field_text(state, "mesh_uid")
+  let aid: text = field_text(doc, "aid")
+  let at: integer = pending(state, aid)
+  let confirmed: a list of Json = members(doc)
+  if aid == current(state) and at > 0 and uid != "" and not has_member(doc, uid) then
+    append(confirmed, make_member(uid, field_text(state, "name"), "member", at))
+  else confirmed end
+end
+
+public function wire_member(entry: Json, mesh_uid: text, local_uid: text, local_name: text): Json
+  intent: encode a member with the local identity substituted for self
+  let uid: text = field_text(entry, "uid")
+  let self: boolean = uid == mesh_uid
+  let joined: integer = number(entry, "joined", 0)
+  jsonout.json_obj([ptext("uid", if self then local_uid else uid end), ptext("name", if self then local_name else field_text(entry, "name") end), ptext("tag", ""), ptext("rank", field_text(entry, "rank")), pint("joinTime", joined), pint("login_time_last", joined), pint("time_join", joined), jsonout.json_pair("stats", jsonout.json_obj([]))])
+end
+
+public function wire_members(state: Json, doc: Json, local_uid: text, local_name: text): Json
+  intent: encode the client roster for an alliance document
+  let mesh_uid: text = field_text(state, "mesh_uid")
+  mutable result: a list of Json = []
+  for entry in visible_members(state, doc) do
+    set result = append(result, wire_member(entry, mesh_uid, local_uid, local_name))
+  end
+  jsonout.json_list(result)
+end
+
+function current_view(state: Json): Json
+  intent: compare the visible roster and alliance fields independently of document version
+  let aid: text = current_aid(state)
+  let doc: Json = document(state, aid)
+  jsonout.json_obj([ptext("aid", aid), ptext("name", field_text(doc, "name")), ptext("tag", field_text(doc, "tag")), ptext("msg", field_text(doc, "msg")), pint("created", number(doc, "created", 0)), jsonout.json_pair("open", jsonout.obj_get(doc, "open")), jsonout.json_pair("members", wire_members(state, doc, "", ""))])
+end
+
+public function track_change(before: Json, after: Json): Json
+  intent: bump changed when the visible alliance or roster changed
+  if jsonout.encode_compact(current_view(before)) == jsonout.encode_compact(current_view(after)) then after
+  else jsonout.obj_set(after, "changed", jsonout.json_int(number(before, "changed", 0) + 1)) end
+end
+
+public function valid_fields(req: Json, creating: boolean): boolean
+  intent: validate the client name and tag limits before changing a document
+  let name: integer = text_length(trim(field_text(req, "name")))
+  let tag: integer = text_length(trim(field_text(req, "tag")))
+  let valid_name: boolean = not creating and not jsonout.obj_has(req, "name") or name >= 1 and name <= 24
+  let valid_tag: boolean = not creating and not jsonout.obj_has(req, "tag") or tag >= 2 and tag <= 5
+  valid_name and valid_tag
+end
+
+function next_aid(state: Json, now_ms: integer): text
+  intent: generate a unique safe integer ID in the mesh alliance range
+  let uid: integer = unwrap_or(to_integer(field_text(state, "mesh_uid")), 0)
+  let suffix: integer = (uid % 1000 + 1000) % 1000
+  let offset: integer = (now_ms * 1000 + suffix) % 4000000000000
+  let cached: Json = records(state)
+  mutable aid: text = to_text(3000000000000 + offset)
+  while jsonout.obj_has(cached, aid) do
+    set aid = to_text(unwrap_or(to_integer(aid), 3000000000000) + 1)
+  end
+  aid
+end
+
+function edited_fields(doc: Json, req: Json): Json
+  intent: apply the editable public fields supplied by the client
+  mutable updated: Json = doc
+  for key in ["name", "tag", "msg"] do
+    if jsonout.obj_has(req, key) then
+      let value: text = field_text(req, key)
+      set updated = jsonout.obj_set(updated, key, jsonout.json_text(if key == "msg" then value else trim(value) end))
+    end
+  end
+  if jsonout.obj_has(req, "pubType") then
+    jsonout.obj_set(updated, "open", jsonout.json_bool(field_text(req, "pubType") != "closed"))
+  else updated end
+end
+
+public function create(state: Json, req: Json, now_ms: integer): Json
+  intent: create a version one alliance with the local mesh user as leader
+  let now: integer = now_ms / 1000
+  let aid: text = next_aid(state, now_ms)
+  let uid: text = field_text(state, "mesh_uid")
+  let leader: Json = make_member(uid, field_text(state, "name"), "leader", now)
+  let doc: Json = jsonout.json_obj([ptext("aid", aid), pint("ver", 1), ptext("msg", ""), jsonout.json_pair("open", jsonout.json_bool(true)), ptext("leader", uid), pint("created", now), jsonout.json_pair("members", jsonout.json_list([leader])), jsonout.json_pair("dissolved", jsonout.json_bool(false))])
+  select_alliance(store_document(state, edited_fields(doc, req)), aid)
+end
+
+function enqueue(state: Json, op: text, doc: Json): Json
+  intent: queue a membership operation for the mesh worker
+  let item: Json = jsonout.json_obj([ptext("op", op), ptext("aid", field_text(doc, "aid")), ptext("leader", field_text(doc, "leader"))])
+  jsonout.obj_set(state, "outbox", jsonout.json_list(append(items(state, "outbox"), item)))
+end
+
+public function join_alliance(state: Json, aid: text, now: integer): Json
+  intent: select offline membership or queue a join for a known mesh alliance
+  if aid == ave.alliance_id() then return select_alliance(state, "offline") end
+  let doc: Json = document(state, aid)
+  if not available(doc) or field_text(state, "mesh_uid") == "" then return jsonout.json_null() end
+  let joins: Json = jsonout.obj_set(object_field(state, "joins"), aid, jsonout.json_int(now))
+  enqueue(jsonout.obj_set(select_alliance(state, aid), "joins", joins), "join", doc)
+end
+
+function bumped(doc: Json): Json
+  intent: advance the mesh document version
+  jsonout.obj_set(doc, "ver", jsonout.json_int(number(doc, "ver", 0) + 1))
+end
+
+function with_members(doc: Json, roster: a list of Json): Json
+  intent: update the confirmed mesh roster
+  jsonout.obj_set(doc, "members", jsonout.json_list(roster))
+end
+
+function leader_of(doc: Json, uid: text): boolean
+  intent: check whether a mesh user leads the live document
+  uid != "" and available(doc) and field_text(doc, "leader") == uid
+end
+
+function change_rank(doc: Json, uid: text, rank: text): Json
+  intent: change the rank of one roster member
+  mutable updated: a list of Json = []
+  for entry in members(doc) do
+    let next: Json = if field_text(entry, "uid") == uid then jsonout.obj_set(entry, "rank", jsonout.json_text(rank)) else entry end
+    set updated = append(updated, next)
+  end
+  with_members(doc, updated)
+end
+
+function transfer(doc: Json, uid: text, old_rank: text): Json
+  intent: transfer leadership and change the former leader rank if still present
+  let old: Json = change_rank(doc, field_text(doc, "leader"), old_rank)
+  jsonout.obj_set(change_rank(old, uid, "leader"), "leader", jsonout.json_text(uid))
+end
+
+function remove_member(doc: Json, uid: text): Json
+  intent: remove a mesh member and choose a successor if the leader left
+  mutable remaining: a list of Json = []
+  mutable successor: Json = jsonout.json_obj([])
+  for entry in members(doc) do
+    if field_text(entry, "uid") != uid then
+      set remaining = append(remaining, entry)
+      if field_text(successor, "uid") == "" or number(entry, "joined", 0) < number(successor, "joined", 0) then set successor = entry end
+    end
+  end
+  let edited: Json = bumped(with_members(doc, remaining))
+  if field_text(doc, "leader") != uid then edited
+  else if length(remaining) == 0 then jsonout.obj_set(edited, "dissolved", jsonout.json_bool(true))
+  else transfer(edited, field_text(successor, "uid"), "officer") end
+end
+
+public function leave_alliance(state: Json, aid: text): Json
+  intent: leave the selected alliance and queue or apply the mesh departure
+  let selected: text = current_aid(state)
+  if selected == "" and current(state) == "none" then return state end
+  if aid != selected or selected == "" then return jsonout.json_null() end
+  let left: Json = select_alliance(state, "none")
+  if aid == ave.alliance_id() then return left end
+  let doc: Json = document(state, aid)
+  let uid: text = field_text(state, "mesh_uid")
+  let clean: Json = jsonout.obj_set(left, "joins", jsonout.obj_remove(object_field(state, "joins"), aid))
+  if leader_of(doc, uid) then store_document(clean, remove_member(doc, uid))
+  else enqueue(clean, "leave", doc) end
+end
+
+public function led_document(state: Json, aid: text): Json
+  intent: authorize an edit of the current alliance by its mesh leader
+  let doc: Json = document(state, aid)
+  if aid == current(state) and leader_of(doc, field_text(state, "mesh_uid")) then doc else jsonout.json_null() end
+end
+
+public function update(doc: Json, req: Json): Json
+  intent: version an alliance after editing its public fields
+  bumped(edited_fields(doc, req))
+end
+
+public function manage_member(doc: Json, action: text, target: text, rank: text): Json
+  intent: kick a member, set a valid rank, or transfer ownership
+  if not has_member(doc, target) or field_text(doc, "leader") == target then return jsonout.json_null() end
+  if action == "kick" then return remove_member(doc, target) end
+  if action == "assignOwner" then return bumped(transfer(doc, target, "officer")) end
+  if rank != "officer" and rank != "member" then return jsonout.json_null() end
+  bumped(change_rank(doc, target, rank))
+end
+
+public function not_full(doc: Json): boolean
+  intent: apply the configured ten member limit
+  length(members(doc)) < 10
+end
+
+function valid_aid(aid: text): boolean
+  intent: accept only canonical positive mesh alliance IDs in the safe integer range
+  let value: integer = unwrap_or(to_integer(aid), 0)
+  value > 0 and value < 9007199254740992 and to_text(value) == aid and aid != ave.alliance_id()
+end
+
+function merge_records(state: Json, incoming: a list of Json): Json
+  intent: accept only newer documents for valid mesh alliance IDs
+  mutable cached: Json = records(state)
+  for doc in incoming do
+    let aid: text = field_text(doc, "aid")
+    if valid_aid(aid) and number(doc, "ver", 0) > number(object_field(cached, aid), "ver", 0) then
+      set cached = jsonout.obj_set(cached, aid, doc)
+    end
+  end
+  jsonout.obj_set(state, "records", cap_records(cached))
+end
+
+function apply_membership(state: Json, entries: a list of Json, joining: boolean, now: integer): Json
+  intent: apply joins and departures addressed to alliances led locally
+  mutable updated: Json = state
+  let self: text = field_text(state, "mesh_uid")
+  for entry in entries do
+    let aid: text = field_text(entry, "aid")
+    let uid: text = field_text(entry, "uid")
+    let doc: Json = document(updated, aid)
+    if uid != "" and leader_of(doc, self) then
+      if joining and flag(doc, "open") and not_full(doc) and not has_member(doc, uid) then
+        let added: Json = make_member(uid, field_text(entry, "name"), "member", now)
+        set updated = store_document(updated, bumped(with_members(doc, append(members(doc), added))))
+      else if not joining and has_member(doc, uid) then
+        set updated = store_document(updated, remove_member(doc, uid))
+      end
+    end
+  end
+  updated
+end
+
+function retain_joins(state: Json, now: integer): Json
+  intent: keep only join requests that are pending and have not expired
+  let joins: Json = object_field(state, "joins")
+  let uid: text = field_text(state, "mesh_uid")
+  mutable kept: a list of Pair = []
+  for aid in jsonout.obj_keys(joins) do
+    let at: integer = pending(state, aid)
+    let doc: Json = document(state, aid)
+    if at > 0 and now - at < 600 and not flag(doc, "dissolved") and not has_member(doc, uid) then
+      set kept = append(kept, pint(aid, at))
+    end
+  end
+  jsonout.obj_set(state, "joins", jsonout.json_obj(kept))
+end
+
+function reconcile(state: Json): Json
+  intent: clear mesh membership when it is neither confirmed nor pending
+  let aid: text = current(state)
+  if aid == "offline" or aid == "none" then return state end
+  let doc: Json = document(state, aid)
+  if available(doc) and (pending(state, aid) > 0 or has_member(doc, field_text(state, "mesh_uid"))) then state
+  else select_alliance(state, "none") end
+end
+
+public function sync(state: Json, req: Json, now: integer): Json
+  intent: merge verified records, handle membership and reconcile the selected alliance
+  let identified: Json = jsonout.obj_set(jsonout.obj_set(state, "mesh_uid", jsonout.json_text(field_text(req, "uid"))), "name", jsonout.json_text(field_text(req, "name")))
+  let merged: Json = merge_records(identified, items(req, "records"))
+  let joined: Json = apply_membership(merged, items(req, "joins"), true, now)
+  let left: Json = apply_membership(joined, items(req, "leaves"), false, now)
+  track_change(state, reconcile(retain_joins(left, now)))
+end
+
+function own_documents(state: Json): a list of Json
+  intent: list local leader documents including their dissolution records
+  mutable own: a list of Json = []
+  let self: text = field_text(state, "mesh_uid")
+  for doc in known(state) do
+    if self != "" and field_text(doc, "leader") == self then set own = append(own, doc) end
+  end
+  own
+end
+
+function current_mesh_members(state: Json): Json
+  intent: return confirmed mesh IDs for a selected mesh alliance
+  let aid: text = current(state)
+  let doc: Json = document(state, aid)
+  if not available(doc) then return jsonout.json_obj([]) end
+  mutable ids: a list of Json = []
+  for entry in members(doc) do
+    set ids = append(ids, jsonout.json_text(field_text(entry, "uid")))
+  end
+  jsonout.json_obj([jsonout.json_pair(aid, jsonout.json_list(ids))])
+end
+
+public function sync_result(state: Json): Json
+  intent: return the records and outgoing operations for the worker
+  jsonout.json_obj([jsonout.json_pair("own", jsonout.json_list(own_documents(state))), jsonout.json_pair("outbox", jsonout.json_list(items(state, "outbox"))), ptext("current", current(state)), jsonout.json_pair("members", current_mesh_members(state)), pint("changed", number(state, "changed", 0))])
+end
+
+public function clear_outbox(state: Json): Json
+  intent: clear operations returned to the worker
+  jsonout.obj_set(state, "outbox", jsonout.json_list([]))
+end

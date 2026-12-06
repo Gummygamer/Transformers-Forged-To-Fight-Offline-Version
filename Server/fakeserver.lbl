@@ -4,6 +4,7 @@ use server_paths
 use raid
 use ave
 use chat
+use social
 use raid_network
 use upgrades
 use gacha
@@ -248,10 +249,12 @@ function award_fight_xp(outcome: text): a list of Json
 end
 
 function account_alliance_result(data: Json, path: text): Json
-  intent: add the alliance and level milestones to account data
+  intent: add the alliance, chat and level milestones to account data
+  let state: Json = alliance_load()
   let updated: Json = jsonout.obj_set(data, "levelrewards_milestones", level_milestones_json())
-  let alliance: Json = jsonout.obj_set(updated, "alliance", alliance_for_path(path, data))
-  jsonout.obj_set(alliance, "inventory", inventory_json())
+  let alliance: Json = current_alliance(path, data, state)
+  let with_alliance: Json = if jsonout.is_null(alliance) then jsonout.obj_remove(updated, "alliance") else jsonout.obj_set(updated, "alliance", alliance) end
+  chat.add_chat_for(jsonout.obj_set(with_alliance, "inventory", inventory_json()), social.current_aid(state))
 end
 
 function account_data_response(path: text): text
@@ -267,7 +270,7 @@ function account_data_response(path: text): text
   let info2: Json = jsonout.obj_set(info, "xp", jsonout.json_obj([pair_int("v", xp), pair_int("max", 999999999)]))
   let result2: Json = jsonout.obj_set(jsonout.obj_set(result, "res", jsonout.obj_set(res, "user_info", info2)), "levelrewards", level_rewards_json(xp))
   let result3: Json = jsonout.obj_set(result2, "ent", entitlements_json(level_for_xp(xp)))
-  compact_envelope(chat.add_chat(account_alliance_result(result3, path)))
+  compact_envelope(account_alliance_result(result3, path))
 end
 
 function update_inventory_count(name: text, delta: integer): nothing
@@ -3026,9 +3029,76 @@ end
 
 function alliance_for_path(path: text, data: Json): Json
   intent: attach the alliance configuration for the current session
-  let session: Session = session_for_token(query_value(path, "stoken"))
-  let alliance: Json = synthetic_alliance(if session.uid != "" then session.uid else "1000000000001" end, if session.name != "" then session.name else "Commander" end, floor(current_time_ms() / 1000))
+  let session: Session = alliance_session(path)
+  let alliance: Json = synthetic_alliance(session.uid, session.name, floor(current_time_ms() / 1000))
   jsonout.obj_set(jsonout.obj_set(alliance, "config", jsonout.obj_get(data, "config")), "set", jsonout.obj_get(data, "set"))
+end
+
+function alliance_file(): text
+  intent: locate the local mesh alliance state
+  path_join(log_dir(), ".fakeserver-alliance.json")
+end
+
+function alliance_load(): Json
+  intent: load persisted alliance state or start with the offline alliance
+  if not file_exists(alliance_file()) then return social.initial() end
+  let raw: text = read_file(alliance_file())
+  if not jsonout.is_valid_json(raw) then return social.initial() end
+  let state: Json = jsonout.parse_json(raw)
+  if jsonout.type_name(state) == "object" then state else social.initial() end
+end
+
+function alliance_save(state: Json): nothing
+  intent: persist alliance state under the server log directory
+  create_dir(log_dir())
+  write_file(alliance_file(), jsonout.encode_compact(state))
+end
+
+function alliance_config(): Json
+  intent: read the authored account alliance configuration and set
+  jsonout.obj_get(jsonout.parse_json(read_file(path_join(resp_dir(), "GET__account_data.json"))), "result")
+end
+
+function alliance_session(path: text): Session
+  intent: resolve the active local member identity with the offline defaults
+  let session: Session = session_for_token(query_value(path, "stoken"))
+  Session { fingerprint: session.fingerprint, stoken: session.stoken, uid: if session.uid != "" then session.uid else "1000000000001" end, name: if session.name != "" then session.name else "Commander" end }
+end
+
+function mesh_identity(doc: Json): Json
+  intent: apply the mesh identity to the standard alliance fields
+  let aid: text = social.field_text(doc, "aid")
+  let base: Json = jsonout.obj_set(jsonout.obj_set(alliance_identity(), "aid", jsonout.json_text(aid)), "uid", jsonout.json_int(unwrap_or(to_integer(aid), 0)))
+  let named: Json = jsonout.obj_set(jsonout.obj_set(base, "name", jsonout.obj_get(doc, "name")), "tag", jsonout.obj_get(doc, "tag"))
+  let public_type: text = if social.flag(doc, "open") then "open" else "closed" end
+  jsonout.obj_set(jsonout.obj_set(named, "msg", jsonout.obj_get(doc, "msg")), "pubType", jsonout.json_text(public_type))
+end
+
+function mesh_alliance(doc: Json, data: Json, roster: Json): Json
+  intent: encode the mesh alliance details with the roster count and nested config
+  let details: Json = alliance_details(mesh_identity(doc))
+  let created: Json = jsonout.obj_get(doc, "created")
+  let count: Json = jsonout.json_int(length(jsonout.list_items(roster)))
+  let dated: Json = jsonout.obj_set(jsonout.obj_set(details, "creationTime", created), "time_join", created)
+  let counted: Json = jsonout.obj_set(jsonout.obj_set(dated, "numMembers", count), "count", count)
+  let configured: Json = jsonout.obj_set(jsonout.obj_set(counted, "config", jsonout.obj_get(data, "config")), "set", jsonout.obj_get(data, "set"))
+  jsonout.obj_set(configured, "kickedMembers", jsonout.json_obj([]))
+end
+
+function mesh_account_alliance(state: Json, data: Json, uid: text, name: text): Json
+  intent: embed the roster for login and user profile readers
+  let doc: Json = social.document(state, social.current_aid(state))
+  let roster: Json = social.wire_members(state, doc, uid, name)
+  jsonout.obj_set(mesh_alliance(doc, data, roster), "members", roster)
+end
+
+function current_alliance(path: text, data: Json, state: Json): Json
+  intent: supply the current alliance for the account login data
+  let aid: text = social.current_aid(state)
+  if aid == "" then return jsonout.json_null() end
+  if aid == ave.alliance_id() then return alliance_for_path(path, data) end
+  let session: Session = alliance_session(path)
+  mesh_account_alliance(state, data, session.uid, session.name)
 end
 
 public function profile_resources(): Json
@@ -3040,10 +3110,29 @@ public function profile_resources(): Json
   if jsonout.type_name(user_info) == "object" then user_info else jsonout.json_obj([]) end
 end
 
+function profile_alliance(profile: Json, state: Json, local_uid: text, local_name: text): Json
+  intent: update the profile alliance and omit it when the player has none
+  let aid: text = social.current_aid(state)
+  if aid == ave.alliance_id() then return profile end
+  let updated: Json = jsonout.obj_set(profile, "aid", jsonout.json_text(aid))
+  if aid == "" then jsonout.obj_remove(updated, "alliance")
+  else jsonout.obj_set(updated, "alliance", mesh_account_alliance(state, alliance_config(), local_uid, local_name)) end
+end
+
+function user_profile_base(uid: text, name: text, level: integer, now: integer): Json
+  intent: build the standard offline profile fields in their original order
+  jsonout.json_obj([pair_text("uid", uid), pair_text("aid", ave.alliance_id()), pair_text("name", name), pair_text("tag", ""), pair_text("locale", "en"), pair_text("language", "en"), pair_text("highestRank", ""), jsonout.json_pair("activeTitle", jsonout.json_null()), jsonout.json_pair("myTitles", jsonout.json_list([])), pair_int("lastLogin", now), jsonout.json_pair("alliance", synthetic_alliance(uid, name, now)), jsonout.json_pair("levelRewards", jsonout.json_obj([pair_int("level", level), pair_bool("enabled", true), pair_bool("isEnabled", true), jsonout.json_pair("types", jsonout.json_list([]))])), jsonout.json_pair("resources", profile_resources()), jsonout.json_pair("gameIntStats", jsonout.json_obj([pair_int("level", level)])), jsonout.json_pair("gameFloatStats", jsonout.json_obj([])), jsonout.json_pair("gameStringStats", jsonout.json_obj([])), jsonout.json_pair("gameJSONStats", jsonout.json_obj([])), jsonout.json_pair("gameData", jsonout.json_obj([])), pair_int("_createTime", now), pair_bool("_abbrivated", false)])
+end
+
+function user_profile_values(uid: text, name: text, level: integer, now: integer, local_uid: text, local_name: text): text
+  intent: apply the selected alliance to the standard profile
+  let profile: Json = user_profile_base(uid, name, level, now)
+  compact_envelope(profile_alliance(profile, alliance_load(), local_uid, local_name))
+end
+
 public function user_profile_response_values(uid: text, name: text, level: integer, now: integer): text
-  intent: encode
-  let profile: Json = jsonout.json_obj([pair_text("uid", uid), pair_text("aid", ave.alliance_id()), pair_text("name", name), pair_text("tag", ""), pair_text("locale", "en"), pair_text("language", "en"), pair_text("highestRank", ""), jsonout.json_pair("activeTitle", jsonout.json_null()), jsonout.json_pair("myTitles", jsonout.json_list([])), pair_int("lastLogin", now), jsonout.json_pair("alliance", synthetic_alliance(uid, name, now)), jsonout.json_pair("levelRewards", jsonout.json_obj([pair_int("level", level), pair_bool("enabled", true), pair_bool("isEnabled", true), jsonout.json_pair("types", jsonout.json_list([]))])), jsonout.json_pair("resources", profile_resources()), jsonout.json_pair("gameIntStats", jsonout.json_obj([pair_int("level", level)])), jsonout.json_pair("gameFloatStats", jsonout.json_obj([])), jsonout.json_pair("gameStringStats", jsonout.json_obj([])), jsonout.json_pair("gameJSONStats", jsonout.json_obj([])), jsonout.json_pair("gameData", jsonout.json_obj([])), pair_int("_createTime", now), pair_bool("_abbrivated", false)])
-  compact_envelope(profile)
+  intent: encode a profile with the supplied local identity
+  user_profile_values(uid, name, level, now, uid, name)
 end
 
 function raid_profile_snapshot(uid: text): Json
@@ -3072,11 +3161,11 @@ function raid_profile_stats(snapshot: Json): Json
   jsonout.json_obj([pair_int("level", 2), jsonout.json_pair("bs", rating), jsonout.json_pair("bpi", rating), jsonout.json_pair("hrt", rating), pair_int("mdl", 0), pair_int("bd1", raid_network.class_count(snapshot, "warr")), pair_int("bd2", raid_network.class_count(snapshot, "scou")), pair_int("bd3", raid_network.class_count(snapshot, "tech")), pair_int("bd4", raid_network.class_count(snapshot, "demo")), pair_int("bd5", raid_network.class_count(snapshot, "tact")), pair_int("bd6", raid_network.class_count(snapshot, "braw"))])
 end
 
-function raid_foreign_profile(uid: text, fallback: text): text
+function raid_foreign_profile(uid: text, fallback: text, session: Session): text
   intent: serve a stored foreign profile including raid rating and top hero
   let snapshot: Json = raid_profile_snapshot(uid)
   if not jsonout.obj_has(snapshot, "uid") then fallback else
-    let source: text = user_profile_response_values(uid, raid_network.txt(snapshot, "name", "Commander"), 2, raid_now_s())
+    let source: text = user_profile_values(uid, raid_network.txt(snapshot, "name", "Commander"), 2, raid_now_s(), session.uid, session.name)
     let entry: Json = jsonout.obj_get(jsonout.parse_json(source), "result")
     let named: Json = jsonout.obj_set(entry, "gameIntStats", raid_profile_stats(snapshot))
     let with_top: Json = jsonout.obj_set(named, "gameJSONStats", raid_profile_top(snapshot))
@@ -3091,11 +3180,10 @@ end
 function user_profile_response(path: text, btxt: text): text
   intent: encode
   let req: Json = request_object(btxt)
-  let session: Session = session_for_token(query_value(path, "stoken"))
-  let uid: text = json_text_or(req, "uid", if session.uid != "" then session.uid else "1000000000001" end)
-  let name: text = if session.name != "" then session.name else "Commander" end
+  let session: Session = alliance_session(path)
+  let uid: text = json_text_or(req, "uid", session.uid)
   let now: integer = floor(current_time_ms() / 1000)
-  raid_foreign_profile(uid, user_profile_response_values(uid, name, account_level(), now))
+  raid_foreign_profile(uid, user_profile_values(uid, session.name, account_level(), now, session.uid, session.name), session)
 end
 
 function profile_dynamic(path: text, p: text, btxt: text): text
@@ -3108,21 +3196,185 @@ function profile_dynamic(path: text, p: text, btxt: text): text
   else "" end
 end
 
-function alliance_dynamic(path: text, p: text): text
-  intent: encode
-  if ends_with(p, "/alliances/refresh") or ends_with(p, "/alliances/details") then
-  let data: Json = jsonout.obj_get(jsonout.parse_json(read_file(path_join(resp_dir(), "GET__account_data.json"))), "result")
-  let alliance: Json = alliance_for_path(path, data)
-  compact_envelope(jsonout.json_obj([jsonout.json_pair("alliance", alliance), jsonout.json_pair("members", jsonout.obj_get(alliance, "members"))]))
-else
-  ""
+function alliance_error(message: text): text
+  intent: return a client readable error in the standard error envelope
+  jsonout.encode_compact(jsonout.json_obj([pair_text("err", message), pair_text("error", message), pair_bool("retry", false), pair_bool("fatal", false), jsonout.json_pair("result", jsonout.json_obj([]))]))
 end
+
+function alliance_payload(alliance: Json, roster: Json, interval: boolean): Json
+  intent: return alliance data and the refresh interval when required
+  let result: Json = if jsonout.is_null(alliance) then jsonout.json_obj([]) else jsonout.json_obj([jsonout.json_pair("alliance", alliance), jsonout.json_pair("members", roster)]) end
+  if interval then jsonout.obj_set(result, "amri", jsonout.json_int(30)) else result end
+end
+
+function alliance_view(path: text, state: Json, aid: text, interval: boolean): text
+  intent: encode a selected alliance or the empty refresh reply
+  if aid == "" then return compact_envelope(alliance_payload(jsonout.json_null(), jsonout.json_list([]), interval)) end
+  let data: Json = alliance_config()
+  if aid == ave.alliance_id() then
+    let offline: Json = alliance_for_path(path, data)
+    return compact_envelope(alliance_payload(offline, jsonout.obj_get(offline, "members"), interval))
+  end
+  let doc: Json = social.document(state, aid)
+  if social.field_text(doc, "aid") == "" then return alliance_error("Alliance not found.") end
+  let session: Session = alliance_session(path)
+  let roster: Json = social.wire_members(state, doc, session.uid, session.name)
+  -- The client appends the top level roster after constructing the alliance.
+  compact_envelope(alliance_payload(mesh_alliance(doc, data, roster), roster, interval))
+end
+
+function alliance_commit(before: Json, after: Json): nothing
+  intent: save an alliance state change with its client revision
+  alliance_save(social.track_change(before, after))
+end
+
+function alliance_create(path: text, state: Json, req: Json): text
+  intent: create a mesh alliance after checking identity, entitlement and fields
+  if social.field_text(state, "mesh_uid") == "" then return alliance_error("Mesh identity is unavailable.") end
+  if level_for_xp(player_xp()) < ave_join_level() then return alliance_error("Alliance creation requires profile level 2.") end
+  if not social.valid_fields(req, true) then return alliance_error("Use a name of up to 24 characters and a tag of 2 to 5 characters.") end
+  let created: Json = social.create(state, req, current_time_ms())
+  alliance_commit(state, created)
+  alliance_view(path, created, social.current_aid(created), true)
+end
+
+function alliance_join(path: text, state: Json, aid: text): text
+  intent: select a joined alliance and return its member data
+  let joined: Json = social.join_alliance(state, aid, current_time_ms() / 1000)
+  if jsonout.is_null(joined) then return alliance_error("Alliance is unavailable to join.") end
+  alliance_commit(state, joined)
+  alliance_view(path, joined, social.current_aid(joined), true)
+end
+
+function alliance_leave(state: Json, aid: text): text
+  intent: leave the selected alliance and return an empty result
+  let left: Json = social.leave_alliance(state, aid)
+  if jsonout.is_null(left) then return alliance_error("Alliance is not the current alliance.") end
+  alliance_commit(state, left)
+  compact_envelope(jsonout.json_obj([]))
+end
+
+function alliance_update(path: text, state: Json, doc: Json, req: Json): text
+  intent: update public alliance details and return the new alliance object
+  if not social.valid_fields(req, false) then return alliance_error("Use a name of up to 24 characters and a tag of 2 to 5 characters.") end
+  let updated: Json = social.update(doc, req)
+  let next: Json = social.store_document(state, updated)
+  alliance_commit(state, next)
+  let session: Session = alliance_session(path)
+  let roster: Json = social.wire_members(next, updated, session.uid, session.name)
+  compact_envelope(jsonout.json_obj([jsonout.json_pair("alliance", mesh_alliance(updated, alliance_config(), roster))]))
+end
+
+function alliance_member_reply(action: text, target: Json, user: Json): text
+  intent: return the changed members and the direct rank update fields the client reads
+  let result: Json = if action == "promote" or action == "demote" then target else jsonout.json_obj([]) end
+  let targeted: Json = jsonout.obj_set(result, "updatedTarget", target)
+  compact_envelope(jsonout.obj_set(targeted, "updatedUser", user))
+end
+
+function alliance_edit_member(path: text, state: Json, doc: Json, action: text, req: Json): text
+  intent: apply a leader member operation and encode the affected members
+  let session: Session = alliance_session(path)
+  let mesh_uid: text = social.field_text(state, "mesh_uid")
+  let wire_uid: text = social.id_field(req, "targetUid")
+  let target: text = if wire_uid == session.uid then mesh_uid else wire_uid end
+  let edited: Json = social.manage_member(doc, action, target, social.field_text(req, "rank"))
+  if jsonout.is_null(edited) then return alliance_error("Invalid alliance member or rank.") end
+  alliance_commit(state, social.store_document(state, edited))
+  let target_doc: Json = if action == "kick" then doc else edited end
+  let target_member: Json = social.wire_member(social.member(target_doc, target), mesh_uid, session.uid, session.name)
+  let user_member: Json = social.wire_member(social.member(edited, mesh_uid), mesh_uid, session.uid, session.name)
+  alliance_member_reply(action, target_member, user_member)
+end
+
+function alliance_edit(path: text, state: Json, action: text, req: Json): text
+  intent: authorize a leader only request against the selected mesh alliance
+  let doc: Json = social.led_document(state, social.id_field(req, "aid"))
+  if jsonout.is_null(doc) then return alliance_error("Alliance leader permissions are required.") end
+  if action == "update" then alliance_update(path, state, doc, req)
+  else alliance_edit_member(path, state, doc, action, req) end
+end
+
+function alliance_term(value: text, query: text, exact: boolean): boolean
+  intent: match a nonempty search query without case sensitivity
+  let source: text = lowercase(value)
+  let wanted: text = lowercase(query)
+  wanted != "" and (if exact then source == wanted else contains_text(source, wanted) end)
+end
+
+function alliance_match(entry: Json, req: Json, not_full: boolean): boolean
+  intent: apply the name or tag query and any optional search filters
+  let pub: text = social.field_text(req, "pub")
+  if pub != "" and pub != social.field_text(entry, "pubType") then return false end
+  if social.flag(req, "excludeFull") and not not_full then return false end
+  let name: text = social.field_text(req, "name")
+  let tag: text = social.field_text(req, "tag")
+  let exact: boolean = social.flag(req, "exact")
+  (name == "" and tag == "") or alliance_term(social.field_text(entry, "name"), name, exact) or alliance_term(social.field_text(entry, "tag"), tag, exact)
+end
+
+function alliance_discoverable(doc: Json, req: Json, recommended: boolean): boolean
+  intent: check if an active mesh document should appear in discovery
+  if not social.available(doc) then return false end
+  if recommended then social.flag(doc, "open") and social.not_full(doc)
+  else alliance_match(mesh_identity(doc), req, social.not_full(doc)) end
+end
+
+function alliance_search(path: text, state: Json, req: Json, recommended: boolean): text
+  intent: return at most twenty matching or recommended alliances
+  let data: Json = alliance_config()
+  let limit: integer = if recommended then 20 else min(20, social.number(req, "maxResults", 20)) end
+  mutable found: a list of Json = []
+  if limit > 0 and (recommended or alliance_match(alliance_identity(), req, true)) then
+    set found = [alliance_for_path(path, data)]
+  end
+  let session: Session = alliance_session(path)
+  for doc in social.known(state) do
+    if length(found) < limit and alliance_discoverable(doc, req, recommended) then
+      let roster: Json = social.wire_members(state, doc, session.uid, session.name)
+      set found = append(found, mesh_alliance(doc, data, roster))
+    end
+  end
+  let result: Json = jsonout.json_obj([jsonout.json_pair("alliances", jsonout.json_list(found))])
+  if recommended then compact_envelope(jsonout.obj_set(result, "expiry", jsonout.json_int(current_time_ms() / 1000 + 60))) else compact_envelope(result) end
+end
+
+function alliance_bridge_sync(req: Json): text
+  intent: persist the verified mesh sync and drain the returned operations
+  if social.field_text(req, "uid") == "" then return alliance_error("Mesh identity is unavailable.") end
+  let state: Json = social.sync(alliance_load(), req, current_time_ms() / 1000)
+  let response: text = compact_envelope(social.sync_result(state))
+  alliance_save(social.clear_outbox(state))
+  response
+end
+
+function alliance_route(path: text, action: text, state: Json, req: Json): text
+  intent: dispatch parsed alliance requests by action
+  let aid: text = social.id_field(req, "aid")
+  let selected: text = social.current_aid(state)
+  if action == "refresh" then alliance_view(path, state, selected, file_exists(alliance_file()))
+  else if action == "details" then alliance_view(path, state, if aid == "" then selected else aid end, false)
+  else if action == "create" then alliance_create(path, state, req)
+  else if action == "join" or action == "request-join" then alliance_join(path, state, aid)
+  else if action == "leave" then alliance_leave(state, aid)
+  else if action == "find" or action == "find-recommended" then alliance_search(path, state, req, action == "find-recommended")
+  else alliance_edit(path, state, action, req) end
+end
+
+function alliance_dynamic(path: text, p: text, btxt: text): text
+  intent: route alliance client and worker calls
+  if ends_with(p, "/tftf/alliance/sync") then return alliance_bridge_sync(request_object(btxt)) end
+  let action: text = last_segment(p)
+  if not ends_with(p, "/alliances/" ++ action) then return "" end
+  if action == "invite" or action == "request-members" then return compact_envelope(jsonout.json_obj([])) end
+  if not contains(["refresh", "details", "create", "join", "request-join", "leave", "find", "find-recommended", "update", "kick", "promote", "demote", "assignOwner"], action) then return "" end
+  alliance_route(path, action, alliance_load(), request_object(btxt))
 end
 
 public function dynamic(path: text, btxt: text): text
   intent: encode
   let p: text = unwrap_or(get(split(path, "?"), 0), path)
-  if ends_with(p, "/chat/data") then return compact_envelope(chat.add_chat(jsonout.json_obj([]))) end
+  if ends_with(p, "/chat/data") then return compact_envelope(chat.add_chat_for(jsonout.json_obj([]), social.current_aid(alliance_load()))) end
   if ends_with(p, "/chat/token") then return compact_envelope(jsonout.json_obj([])) end
   let static: text = static_dynamic(path, p, btxt)
   if static != "" then
@@ -3130,7 +3382,7 @@ public function dynamic(path: text, btxt: text): text
 else
   let profile: text = profile_dynamic(path, p, btxt)
   if profile != "" then profile else
-  let alliance: text = alliance_dynamic(path, p)
+  let alliance: text = alliance_dynamic(path, p, btxt)
   if alliance != "" then alliance else quest_dynamic(path, p, btxt) end
 end
 end
@@ -3338,6 +3590,10 @@ end
 
 function respond_to(req: Request, path: text): nothing
   intent: answer a request with the dynamic, canned or default body
+  if ends_with(req.path, "/tftf/alliance/sync") and req.method != "POST" then
+    http_respond_with_headers(405, {"Content-Type": "application/json", "Allow": "POST"}, alliance_error("Alliance sync requires POST."))
+    return
+  end
   let choice: ResponseChoice = choose_response(req, path)
   log_choice(choice)
   http_respond_with_headers(200, {"Content-Type": "application/json", "Content-Length": to_text(text_length(choice.body))}, choice.body)
