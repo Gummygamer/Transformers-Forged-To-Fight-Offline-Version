@@ -141,6 +141,28 @@ function operation_from_file(name: text): Json
   found
 end
 
+function range_ok(quest: Json): boolean
+  intent: check the first difficulty range and its curve
+  let range: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(quest, "difficultyRanges")), 0), jsonout.json_obj([]))
+  let curve: text = jsonout.as_text(jsonout.obj_get(jsonout.obj_get(range, "recommendedPartyPI"), "curve"))
+  jsonout.as_int(jsonout.obj_get(range, "min")) == 1 and jsonout.as_int(jsonout.obj_get(range, "max")) == 1 and jsonout.obj_has(jsonout.obj_get(quest, "curves"), curve)
+end
+
+function test_ranges(): boolean
+  intent: check ranges for all operation difficulties
+  let quests: a list of Json = jsonout.list_items(jsonout.obj_get(operation_from_file("GET__quests_quest-list.mono310.json"), "availableQuests"))
+  let empty: Json = jsonout.json_obj([])
+  length(quests) == 3 and range_ok(unwrap_or(get(quests, 0), empty)) and range_ok(unwrap_or(get(quests, 1), empty)) and range_ok(unwrap_or(get(quests, 2), empty))
+end
+
+function test_expiry(): boolean
+  intent: check the started operation expiry
+  let result: Json = response_result("/quests/quest-begin/ave-normal", "\{\}")
+  let quest: Json = jsonout.obj_get(jsonout.obj_get(result, "activeQuests"), "ave-normal")
+  let instance: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(quest, "instances")), 0), jsonout.json_obj([]))
+  jsonout.as_int(jsonout.obj_get(quest, "expiry")) == 2147480000 and jsonout.as_int(jsonout.obj_get(instance, "expiry")) == 2147480000
+end
+
 function test_plain_quests(): boolean
   intent: compare the plain operation set to the mono profile
   let plain: Json = operation_from_file("GET__quests_quest-list.json")
@@ -213,6 +235,8 @@ function main(): nothing
   set failed = failed + report("empty refresh", test_empty_refresh())
   set failed = failed + report("empty routes", test_empty_routes())
   set failed = failed + report("plain quests", test_plain_quests())
+  set failed = failed + report("ranges", test_ranges())
+  set failed = failed + report("expiry", test_expiry())
   set failed = failed + report("tuning level", test_tuning_level())
   set failed = failed + report("event", test_event())
   set failed = failed + report("quests", test_quests())
@@ -224,7 +248,7 @@ function main(): nothing
   set failed = failed + report("fights", test_fights())
   set failed = failed + report("history", test_history())
   set failed = failed + report("quit and restart", test_quit_restart())
-  print(to_text(14 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(16 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 

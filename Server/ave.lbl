@@ -46,10 +46,10 @@ public function active(state: Json, summary: Json): Json
   let source: Json = gamedata.build_quest_begin_with_cleared("1.1.1", "ave_offline_operation", team(state), jsonout.as_int(jsonout.obj_get(state, "x")), jsonout.as_int(jsonout.obj_get(state, "y")), jsonout.obj_get(state, "cleared"))
   let old: Json = jsonout.obj_get(jsonout.obj_get(source, "activeQuests"), "1.1.1")
   let inst: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(old, "instances")), 0), jsonout.json_obj([]))
-  let instance: Json = jsonout.obj_set(jsonout.obj_set(inst, "id", jsonout.json_text(qid ++ "-0")), "qid", jsonout.json_text(qid ++ "-0"))
+  let instance: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(inst, "id", jsonout.json_text(qid ++ "-0")), "qid", jsonout.json_text(qid ++ "-0")), "expiry", jsonout.json_int(2147480000))
   let updated: Json = jsonout.obj_set(jsonout.obj_set(instance, "data", jsonout.obj_set(summary, "setId", jsonout.json_text("ave_offline_operation"))), "progression", progression(state))
   let parent: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(old, "category", jsonout.json_text("AvE")), "mode", jsonout.json_text("ave")), "data", summary)
   let named: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(parent, "qid", jsonout.json_text(qid)), "id", jsonout.json_text(qid)), "t", jsonout.obj_get(state, "t"))
   let identified: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(named, "uniqueId", jsonout.json_text(qid)), "_id", jsonout.json_text(qid)), "aid", jsonout.json_text(alliance_id())), "hash", jsonout.json_text("offline-ave-operation"))
-  jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([jsonout.json_pair(qid, jsonout.obj_set(identified, "instances", jsonout.json_list([updated])))]))])
+  jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([jsonout.json_pair(qid, jsonout.obj_set(jsonout.obj_set(identified, "expiry", jsonout.json_int(2147480000)), "instances", jsonout.json_list([updated])))]))])
 end
