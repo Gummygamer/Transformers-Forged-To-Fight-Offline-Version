@@ -2814,7 +2814,7 @@ function ave_summary(qid: text): Json
       if json_text_or(summary, "id", "") == qid then set found = summary end
     end
   end
-  found
+  if jsonout.obj_keys_count(found) == 0 then found else jsonout.obj_set(found, "dialogueTable", gamedata.build_dialogue_sets()) end
 end
 
 function ave_active(state: Json): Json
@@ -2875,14 +2875,19 @@ function ave_cleared_at(state: Json, x: integer, y: integer): boolean
   found
 end
 
+function ave_pending_at(state: Json, x: integer, y: integer): boolean
+  intent: find an unresolved encounter at a board position
+  gamedata.quest_has_encounter_at("1.1.1", x, y) and not ave_cleared_at(state, x, y)
+end
+
 function ave_moved_state(state: Json, dx: integer, dy: integer): Json
   intent: apply a legal step to the operation state
   let x: integer = jsonout.as_int(jsonout.obj_get(state, "x"))
   let y: integer = jsonout.as_int(jsonout.obj_get(state, "y"))
-  let allowed: boolean = jsonout.as_bool(jsonout.obj_get(state, "joined")) and not jsonout.as_bool(jsonout.obj_get(state, "pending")) and not jsonout.as_bool(jsonout.obj_get(state, "completed")) and gamedata.quest_can_move("1.1.1", x, y, x + dx, y + dy)
+  let allowed: boolean = jsonout.as_bool(jsonout.obj_get(state, "joined")) and not ave_pending_at(state, x, y) and not jsonout.as_bool(jsonout.obj_get(state, "completed")) and gamedata.quest_can_move("1.1.1", x, y, x + dx, y + dy)
   let nx: integer = if allowed then x + dx else x end
   let ny: integer = if allowed then y + dy else y end
-  let pending: boolean = allowed and not ave_cleared_at(state, nx, ny) and gamedata.quest_has_encounter_at("1.1.1", nx, ny)
+  let pending: boolean = ave_pending_at(state, nx, ny)
   jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(state, "x", jsonout.json_int(nx)), "y", jsonout.json_int(ny)), "pending", jsonout.json_bool(pending))
 end
 
@@ -2921,7 +2926,7 @@ function ave_fight_reply(state: Json, req: Json): text
   let x: integer = jsonout.as_int(jsonout.obj_get(state, "x"))
   let y: integer = jsonout.as_int(jsonout.obj_get(state, "y"))
   let encounter: QuestEncounter = gamedata.quest_encounter_at("1.1.1", x, y)
-  let won: boolean = uppercase(resolved_outcome(req)) == "WON" and jsonout.as_bool(jsonout.obj_get(state, "pending"))
+  let won: boolean = uppercase(resolved_outcome(req)) == "WON" and ave_pending_at(state, x, y)
   let after: Json = ave_fight_state(state, won, encounter.final_boss)
   ave_save(after)
   let pos: Position = Position { qid: "1.1.1", x: x, y: y, pending: true, completed: false, cleared: [] }

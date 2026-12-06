@@ -216,6 +216,50 @@ function test_fights(): boolean
   good and length(jsonout.list_items(jsonout.obj_get(jsonout.obj_get(instance, "progression"), "cleared"))) == 10
 end
 
+function operation_state(): Json
+  intent: read the saved operation state
+  jsonout.parse_json(read_file(path_join(fakeserver.log_dir(), ".fakeserver-ave.json")))
+end
+
+function start_joined(): nothing
+  intent: start an independent operation and join its team
+  reset_operation()
+  let begin: Json = response_result("/quests/quest-begin/ave-normal", "\{\"setId\":\"ave_offline_operation\",\"difficulty\":0\}")
+  let join: Json = response_result("/quests/quest-join/ave-normal-0", "\{\"tm0\":\"optimusprime_cin_tf\",\"tm1\":\"bumblebee_cin_tf\",\"tm2\":\"ironhide_cin_tf\"\}")
+end
+
+function test_lost_retry(): boolean
+  intent: retry a lost encounter before moving onward
+  start_joined()
+  let first: Json = response_result("/quests/quest-movedir/ave-normal-0/1/0", "")
+  let loss: text = fakeserver.dynamic("/matches/resolve-match/quests_fight", "\{\"qid\":\"ave-normal-0\",\"result\":\"LOST\"\}")
+  let retry: Json = response_result("/quests/quest-movedir/ave-normal-0/1/0", "")
+  let state: Json = operation_state()
+  let win: text = fakeserver.dynamic("/matches/resolve-match/quests_fight", "\{\"qid\":\"ave-normal-0\",\"result\":\"WON\"\}")
+  let next: Json = response_result("/quests/quest-movedir/ave-normal-0/1/0", "")
+  length(jsonout.list_items(jsonout.obj_get(first, "results"))) == 2 and length(jsonout.list_items(jsonout.obj_get(retry, "results"))) == 2 and jsonout.as_int(jsonout.obj_get(state, "x")) == 1 and jsonout.as_bool(jsonout.obj_get(state, "pending")) and length(jsonout.list_items(jsonout.obj_get(state, "cleared"))) == 0 and contains_text(win, "battlecomplete") and jsonout.as_int(jsonout.obj_get(operation_state(), "x")) == 2
+end
+
+function test_stale_pending(): boolean
+  intent: recover an uncleared encounter with a stale pending flag
+  reset_operation()
+  write_file(path_join(fakeserver.log_dir(), ".fakeserver-ave.json"), "\{\"qid\":\"ave-normal\",\"difficulty\":0,\"t\":0,\"x\":1,\"y\":1,\"team\":[\"optimusprime_cin_tf\",\"bumblebee_cin_tf\",\"ironhide_cin_tf\"],\"joined\":true,\"pending\":false,\"completed\":false,\"cleared\":[]\}")
+  let move: Json = response_result("/quests/quest-movedir/ave-normal-0/1/0", "")
+  let saved: Json = operation_state()
+  jsonout.as_int(jsonout.obj_get(saved, "x")) == 1 and jsonout.as_bool(jsonout.obj_get(saved, "pending")) and length(jsonout.list_items(jsonout.obj_get(move, "results"))) == 2
+end
+
+function test_dialogue(): boolean
+  intent: provide dialogue for the active operation instance
+  reset_operation()
+  let begin: Json = response_result("/quests/quest-begin/ave-normal", "\{\}")
+  let active: Json = response_result("/quests/quest-active?categories.0=AvE", "")
+  let quest: Json = jsonout.obj_get(jsonout.obj_get(active, "activeQuests"), "ave-normal")
+  let instance: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(quest, "instances")), 0), jsonout.json_obj([]))
+  let table: Json = jsonout.obj_get(jsonout.obj_get(instance, "data"), "dialogueTable")
+  jsonout.type_name(table) == "object" and jsonout.obj_has(table, "arrival_intro")
+end
+
 function test_history(): boolean
   intent: check the empty historical results array
   jsonout.type_name(response_result("/quests/quest-historical-results/ave", "")) == "list"
@@ -227,6 +271,15 @@ function test_quit_restart(): boolean
   let result: Json = response_result("/quests/quest-begin/ave-master", "\{\}")
   let quest: Json = jsonout.obj_get(jsonout.obj_get(result, "activeQuests"), "ave-master")
   jsonout.as_text(jsonout.obj_get(quest, "category")) == "AvE"
+end
+
+function retry_tests(): integer
+  intent: run the operation recovery and dialogue tests
+  mutable failed: integer = 0
+  set failed = failed + report("lost retry", test_lost_retry())
+  set failed = failed + report("stale pending", test_stale_pending())
+  set failed = failed + report("dialogue", test_dialogue())
+  failed
 end
 
 function main(): nothing
@@ -246,9 +299,10 @@ function main(): nothing
   set failed = failed + report("join", test_join())
   set failed = failed + report("refresh", test_refresh())
   set failed = failed + report("fights", test_fights())
+  set failed = failed + retry_tests()
   set failed = failed + report("history", test_history())
   set failed = failed + report("quit and restart", test_quit_restart())
-  print(to_text(16 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(19 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 
