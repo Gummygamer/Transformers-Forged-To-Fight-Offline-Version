@@ -59,7 +59,7 @@ def run():
         f=open(root/log,'w'); handles.append(f); p=subprocess.Popen(list(map(str,cmd)),cwd=REPO,stdout=f,stderr=subprocess.STDOUT); children.append(p); return p
     try:
         sources=[HERE/'Harness.cs',HERE.parent/'net_lockstep_test/UnityStub.cs']
-        sources += [REPO/'mono310/launcher/shell/Tftf'/x for x in ['TftfSocialNet.cs','TftfNet.cs','TftfBuildConfig.cs','TftfMesh.cs','TftfRaidNet.cs','TftfChatMesh.cs','TftfAllianceMesh.cs','Odr/JsonLite.cs']]
+        sources += [REPO/'mono310/launcher/shell/Tftf'/x for x in ['TftfSocialNet.cs','TftfNet.cs','TftfBuildConfig.cs','TftfMesh.cs','TftfRaidNet.cs','TftfChatMesh.cs','TftfAllianceMesh.cs','TftfAveMesh.cs','Odr/JsonLite.cs']]
         subprocess.run([str(MONO/'mcs'),'-out:'+str(root/'chat.exe'),*map(str,sources)],check=True)
         bp=port(); ports=[port() for _ in range(3)]
         start(['python3','Server/p2p_bootstrap/bootstrap.py','--host','127.0.0.1','--port',bp],'bootstrap.log')

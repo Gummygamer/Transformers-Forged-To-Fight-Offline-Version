@@ -37,7 +37,7 @@ def run():
         return state.get('records',{}).get(aid)
     try:
         sources=[HERE/'Harness.cs',HERE.parent/'net_lockstep_test/UnityStub.cs']
-        sources += [REPO/'mono310/launcher/shell/Tftf'/x for x in ['TftfSocialNet.cs','TftfNet.cs','TftfBuildConfig.cs','TftfMesh.cs','TftfRaidNet.cs','TftfChatMesh.cs','TftfAllianceMesh.cs','Odr/JsonLite.cs']]
+        sources += [REPO/'mono310/launcher/shell/Tftf'/x for x in ['TftfSocialNet.cs','TftfNet.cs','TftfBuildConfig.cs','TftfMesh.cs','TftfRaidNet.cs','TftfChatMesh.cs','TftfAllianceMesh.cs','TftfAveMesh.cs','Odr/JsonLite.cs']]
         subprocess.run([str(MONO/'mcs'),'-out:'+str(root/'social.exe'),*map(str,sources)],check=True)
         for i in range(3):
             name=chr(65+i); state=root/(name+'-server'); state.mkdir(); (state/'.fakeserver-xp').write_text('100')

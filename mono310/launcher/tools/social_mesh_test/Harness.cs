@@ -66,16 +66,17 @@ class Harness
         TftfMesh.TestId=args[4]; TftfMesh.CachePath=Path.Combine(root,"mesh-cache");
         string error=TftfMesh.Join(args[1]); if(error!=null) throw new Exception(error);
         TftfAllianceMesh.DisplayName=args[4]; TftfAllianceMesh.Start(root,args[2]);
+        if(args[0]=="ave") { TftfAveMesh.DisplayName=args[4]; TftfAveMesh.Start(root,args[2]); }
         File.WriteAllText(Path.Combine(root,"uid"),TftfAllianceMesh.Uid);
         long end=TftfRaidNet.Now()+int.Parse(args[5]);
         while(TftfRaidNet.Now()<end && !File.Exists(Path.Combine(root,"stop"))) System.Threading.Thread.Sleep(200);
-        TftfAllianceMesh.Stop(); TftfMesh.Stop(); return 0;
+        if(args[0]=="ave") TftfAveMesh.Stop(); TftfAllianceMesh.Stop(); TftfMesh.Stop(); return 0;
     }
     static int Main(string[] args)
     {
         try {
             if (args[0] == "node") return Node(args);
-            if (args[0] == "alliance") return AllianceNode(args);
+            if (args[0] == "alliance" || args[0] == "ave") return AllianceNode(args);
             Records(args[0]);
             int sent=0;TftfSocialNet.LocalSent += (room,item) => { if(room=="global")sent++; };
             TftfSocialNet.Start(args[0]);Check(TftfSocialNet.Running,"start");

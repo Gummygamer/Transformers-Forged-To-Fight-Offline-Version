@@ -30,14 +30,15 @@ public sealed class TftfSocialGlue : MonoBehaviour
             nextCheck = Time.unscaledTime + 2f;
             if (TftfRaidNet.Uid.Length == 0) return;
             string root=Path.Combine(Application.persistentDataPath, "tftf");
-            TftfChatMesh.Start(root); TftfAllianceMesh.Start(root);
+            TftfChatMesh.Start(root); TftfAllianceMesh.Start(root); TftfAveMesh.Start(root);
             TftfAllianceMesh.DisplayName = SocialUtils.GetLocalUserName() ?? "";
+            TftfAveMesh.DisplayName = TftfAllianceMesh.DisplayName;
             if(changed!=TftfAllianceMesh.Changed && Hub.Instance!=null && Hub.Instance.AlliancesManager!=null) {
                 changed=TftfAllianceMesh.Changed;
                 Hub.Instance.AlliancesManager.Refresh((err,db) => {});
             }
         } catch(Exception e) { Debug.Log("[ALLIANCEMESH] " + e.Message); }
     }
-    void OnApplicationPause(bool paused) { TftfChatMesh.Paused = paused; TftfAllianceMesh.Paused=paused; }
-    void OnApplicationQuit() { TftfAllianceMesh.Stop(); TftfChatMesh.Stop(); TftfSocialNet.Stop(); }
+    void OnApplicationPause(bool paused) { TftfChatMesh.Paused = paused; TftfAllianceMesh.Paused=paused; TftfAveMesh.Paused=paused; }
+    void OnApplicationQuit() { TftfAveMesh.Stop(); TftfAllianceMesh.Stop(); TftfChatMesh.Stop(); TftfSocialNet.Stop(); }
 }

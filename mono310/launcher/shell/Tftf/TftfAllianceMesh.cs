@@ -27,6 +27,7 @@ public static class TftfAllianceMesh
     public static volatile string LastError = "", DisplayName = "";
     public static volatile int Changed;
     public static string Uid { get { lock (Gate) return key == null ? "" : key.Uid; } }
+    public static string NodeOf(string uid) { lock (Gate) { string node; return Nodes.TryGetValue(uid ?? "", out node) ? node : ""; } }
     public static string CurrentAid { get { lock (Gate) return current; } }
     public static string[] Members(string aid) { lock (Gate) { string[] a; return members.TryGetValue(aid ?? "", out a) ? (string[])a.Clone() : new string[0]; } }
     public static string[] Officers(string aid) { lock (Gate) { Record r; var a = new List<string>(); if (Store.TryGetValue(aid ?? "", out r)) foreach (JObj m in List(r.Doc["members"])) if (S(m,"rank") != "member") a.Add(S(m,"uid")); return a.ToArray(); } }
