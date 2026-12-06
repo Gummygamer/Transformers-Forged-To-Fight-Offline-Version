@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.0](#10)
 - [0.18](#018)
 - [0.17.1](#0171)
 - [0.17](#017)
@@ -34,6 +35,12 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.0
+
+**New**
+
+- Alliance missions (AvE): playable offline with your single-player alliance, unlocked at profile level 2.
 
 ## 0.18
 
