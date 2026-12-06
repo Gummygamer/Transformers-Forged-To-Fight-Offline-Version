@@ -12,25 +12,40 @@
 ## Status
 
 Single-player alliance missions were verified on a Samsung A52: starting, board moves, fights, retrying a lost fight,
-the final boss and quest completion. The level-1 lock showed “LEVEL 2”. The ARM64 APK built from commit `f40dd7c`
-on 2026-12-06 includes the online features and compiled without errors, but has not been run on a phone. Chat, online
-alliances and shared mission progress have not been tested on a phone or between two devices. Their client behaviour
-is **[⚠ inferred]** until then.
+the final boss and quest completion. The level-1 lock showed “LEVEL 2”.
+
+On 2026-12-06, the A52 ran the ARM64 APK built from commit `b1038b9`, with server files later hot-pushed through
+commit `98f5576`. It connected to a PC node running the desktop harness from `tools/social_mesh_test/` in `full` mode,
+with alliance, AvE and chat under one identity and its own local Legible server. Both used the same P2P mesh and
+bootstrap as Arena and raids.
+
+Alliance search listed the PC's mesh alliance, and its preview showed the leader and member count. The phone left the
+Offline Alliance and joined it. Both sides listed both players, and the MANAGE members list showed each member once.
+Global, alliance and alliance mission battlegroup chat delivered text in both directions.
+
+Both players joined the same alliance mission. A phone fight win appeared on the PC server with points and alliance
+score, and a PC fight win appeared on the phone's server. The phone's battlegroup card showed 200 PTS, 9% explored
+and 2/10 members; its info popup listed both members at 100 PTS each.
+
+Leadership and private chat and creating a mesh alliance on a phone have not been tested; the PC created the alliance.
+Another member's board marker remains unverified because both players stood on the same node. Two phones have not been
+tested.
 
 Desktop checks cover the server (`Server/run_tests.sh`), WebSocket handshake and RPC (`social_mesh_test/run.sh`),
 three-node global and member-room chat and history catch-up (`integration.py`), two-node alliance create, discovery,
 join and leave (`alliance_integration.py`), and two-node mission progress, score and departed-member filtering
-(`ave_integration.py`).
+(`ave_integration.py`). The latter also runs `full` nodes and checks alliance and battlegroup chat in both directions.
 
 ## For players
 
 At profile level 2, open the **ALLIANCE** tab to create or join an alliance. Open alliances accept joins when their
 leader receives the request. Alliance members can see one another. Chat offers global, alliance, leadership and
-alliance mission battlegroup rooms **[⚠ inferred]**.
+alliance mission battlegroup rooms; leadership chat is untested on a phone.
 
 For alliance missions, choose **FIGHT → ALLIANCE MISSIONS → JOIN**, select a difficulty, then **START**, a battlegroup
 and a team. Play the board and its fights. Each member plays their own board; their progress and score are shared with
-the alliance **[⚠ inferred]**. The 11-node Offline Alliance Operation offers normal, heroic and master difficulties.
+the alliance. Other members' points refresh when you re-enter the board. The 11-node Offline Alliance Operation offers
+normal, heroic and master difficulties.
 The Offline Alliance (tag OFF) remains available for single-player play; its alliance rooms stay
 on the device. Without a network, chat stays local.
 
@@ -114,5 +129,9 @@ Alliance `records` contain documents with `aid`, `ver`, `name`, `tag`, `msg`, `o
 - Alliance IDs are 48-bit hashes, so collisions are possible. Open joins need the leader to receive and process them;
   pending joins expire after ten minutes. Invite and member-request routes are stubs.
 - Battlegroup rooms are shared with alliance members; the mesh does not restrict them to a specific battlegroup.
-- Signatures authenticate records, but the mesh traffic is not encrypted. Phone behaviour and multi-device connectivity
-  remain unverified.
+- Signatures authenticate records, but the mesh traffic is not encrypted. Phone-to-PC-node connectivity was verified;
+  two phones have not been tested.
+- Other members' points and positions refresh when the game receives a quest response: joining or re-entering the board,
+  moving, or finishing a fight. AvE autorefresh updates only the summary, so points can be stale until re-entering the board.
+- In the battlegroup info popup, the local player's row is titled "Commander" instead of the player name.
+- The alliance mission landing screen shows EVENT POINTS 0 even after points were earned.
