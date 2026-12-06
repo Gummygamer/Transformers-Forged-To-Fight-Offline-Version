@@ -1,6 +1,7 @@
 use fakeserver
 use gamedata
 use jsonout
+use social
 
 function report(name: text, passed: boolean): integer
   intent: print a test result
@@ -279,6 +280,119 @@ function retry_tests(): integer
   set failed = failed + report("lost retry", test_lost_retry())
   set failed = failed + report("stale pending", test_stale_pending())
   set failed = failed + report("dialogue", test_dialogue())
+  failed + shared_tests()
+end
+
+function reset_shared(): nothing
+  intent: clear operation and alliance state for an independent mesh test
+  reset_operation()
+  write_file(path_join(fakeserver.log_dir(), ".fakeserver-ave-peers.json"), "\{\}")
+  write_file(path_join(fakeserver.log_dir(), ".fakeserver-alliance.json"), "\{\}")
+end
+
+function send_shared(path: text, body: Json): Json
+  intent: send a structured request and read its result
+  response_result(path, jsonout.encode_compact(body))
+end
+
+function alliance_sync(joins: a list of Json): Json
+  intent: provide this device identity and verified joins
+  let body: Json = jsonout.parse_json("\{\"uid\":\"7000000000001\",\"name\":\"Mesh Commander\",\"records\":[],\"leaves\":[]\}")
+  send_shared("/tftf/alliance/sync", jsonout.obj_set(body, "joins", jsonout.json_list(joins)))
+end
+
+function setup_mesh(): text
+  intent: create a mesh alliance with this device as leader
+  reset_shared()
+  write_file(path_join(fakeserver.log_dir(), ".fakeserver-xp"), to_text(fakeserver.level_xp_threshold(2)))
+  let sync: Json = alliance_sync([])
+  let body: Json = jsonout.parse_json("\{\"name\":\"Local Vanguard\",\"tag\":\"LVG\",\"msg\":\"Local chapter\",\"pubType\":\"open\"\}")
+  let created: Json = send_shared("/alliances/create", body)
+  social.id_field(jsonout.obj_get(created, "alliance"), "uid")
+end
+
+function shared_sync(records: a list of Json): Json
+  intent: exchange verified operation progress records
+  let input: Json = jsonout.parse_json("\{\"uid\":\"7000000000001\",\"name\":\"Mesh Commander\"\}")
+  send_shared("/tftf/ave/sync", jsonout.obj_set(input, "records", jsonout.json_list(records)))
+end
+
+function active_aid(): text
+  intent: read the active operation alliance ID
+  let active: Json = response_result("/quests/quest-active?categories.0=AvE", "")
+  social.field_text(jsonout.obj_get(jsonout.obj_get(active, "activeQuests"), "ave-normal"), "aid")
+end
+
+function shared_offline(): boolean
+  intent: verify offline identity and empty outgoing progress
+  reset_shared()
+  let begin: Json = response_result("/quests/quest-begin/ave-normal", "\{\}")
+  let sync: Json = shared_sync([])
+  let ok: boolean = active_aid() == "2000000000001" and length(jsonout.list_items(jsonout.obj_get(sync, "own"))) == 0 and social.field_text(sync, "aid") == ""
+  reset_shared()
+  ok
+end
+
+function shared_mesh(): boolean
+  intent: verify outgoing progress and active mesh alliance identity
+  let aid: text = setup_mesh()
+  let begin: Json = response_result("/quests/quest-begin/ave-normal", "\{\}")
+  let sync: Json = shared_sync([])
+  let own: a list of Json = jsonout.list_items(jsonout.obj_get(sync, "own"))
+  let entry: Json = unwrap_or(get(own, 0), jsonout.json_obj([]))
+  let ok: boolean = aid != "" and active_aid() == aid and social.field_text(sync, "aid") == aid and length(own) == 1 and social.field_text(entry, "aid") == aid and social.field_text(entry, "quest") == "ave-normal" and social.field_text(entry, "uid") == "7000000000001" and social.number(entry, "cleared", -1) == 0 and social.number(entry, "points", -1) == 0
+  reset_shared()
+  ok
+end
+
+function peer_entry(aid: text, uid: text, stamp: integer, x: integer): Json
+  intent: construct verified peer progress for merge tests
+  let entry: Json = jsonout.parse_json("\{\"event\":\"ave_offline_operation\",\"quest\":\"ave-normal\",\"name\":\"Recruit\",\"bg\":0,\"y\":3,\"cleared\":2,\"points\":200,\"completed\":false,\"hero\":\"\"\}")
+  jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(entry, "aid", jsonout.json_text(aid)), "uid", jsonout.json_text(uid)), "ts", jsonout.json_int(stamp)), "x", jsonout.json_int(x))
+end
+
+function shared_users(): Json
+  intent: fetch the resynchronized operation users
+  let resync: Json = response_result("/quests/quest-resync/avx/?qid=ave-normal-0", "")
+  jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(resync, "quests"), "ave-normal-0"), "progression"), "users")
+end
+
+function shared_score(): Json
+  intent: fetch the operation group summary
+  let refresh: Json = response_result("/autorefresh/ave/refresh", "")
+  jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(refresh, "ave"), "progression"), "AvE"), "ave-normal")
+end
+
+function shared_peer_checks(aid: text): boolean
+  intent: verify roster filtering positions and scores
+  let users: Json = shared_users()
+  let peer: Json = jsonout.obj_get(users, "7000000000003")
+  let pos: Json = jsonout.obj_get(peer, "currentPos")
+  let summary: Json = shared_score()
+  jsonout.obj_keys_count(users) == 2 and jsonout.obj_has(users, gamedata.local_uid()) and not jsonout.obj_has(users, "7000000000004") and social.number(pos, "x", 0) == 4 and social.number(pos, "y", 0) == 3 and jsonout.type_name(jsonout.obj_get(peer, "team")) == "list" and length(jsonout.list_items(jsonout.obj_get(summary, "members"))) == 2 and social.number(summary, "score", -1) == 200
+end
+
+function shared_peers(): boolean
+  intent: verify peer merge membership and older timestamp handling
+  let aid: text = setup_mesh()
+  let join: Json = jsonout.json_obj([jsonout.json_pair("aid", jsonout.json_text(aid)), jsonout.json_pair("uid", jsonout.json_text("7000000000003")), jsonout.json_pair("name", jsonout.json_text("Recruit"))])
+  let synced: Json = alliance_sync([join])
+  let begin: Json = response_result("/quests/quest-begin/ave-normal", "\{\}")
+  let first: Json = shared_sync([peer_entry(aid, "7000000000003", 20, 4), peer_entry(aid, "7000000000004", 20, 5), peer_entry(aid, "7000000000001", 20, 8)])
+  let older: Json = shared_sync([peer_entry(aid, "7000000000003", 10, 9)])
+  let joined: Json = response_result("/quests/quest-join/ave-normal-0", "\{\"tm0\":\"optimusprime_cin_tf\"\}")
+  let store: Json = jsonout.parse_json(read_file(path_join(fakeserver.log_dir(), ".fakeserver-ave-peers.json")))
+  let ok: boolean = shared_peer_checks(aid) and jsonout.obj_keys_count(store) == 2
+  reset_shared()
+  ok
+end
+
+function shared_tests(): integer
+  intent: run the independent shared operation tests
+  mutable failed: integer = 0
+  set failed = failed + report("shared offline", shared_offline())
+  set failed = failed + report("shared mesh", shared_mesh())
+  set failed = failed + report("shared peers", shared_peers())
   failed
 end
 
@@ -302,7 +416,7 @@ function main(): nothing
   set failed = failed + retry_tests()
   set failed = failed + report("history", test_history())
   set failed = failed + report("quit and restart", test_quit_restart())
-  print(to_text(19 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(22 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 

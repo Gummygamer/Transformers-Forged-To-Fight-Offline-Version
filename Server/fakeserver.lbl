@@ -2817,6 +2817,180 @@ function ave_save(state: Json): nothing
   write_file(ave_file(), jsonout.encode_compact(state))
 end
 
+function ave_aid(): text
+  intent: identify the selected alliance or the offline default
+  let aid: text = social.current_aid(alliance_load())
+  if aid == "" then ave.alliance_id() else aid end
+end
+
+function ave_state_aid(state: Json): text
+  intent: support operation states saved before alliance selection
+  json_text_or(state, "aid", ave.alliance_id())
+end
+
+function ave_stamp(state: Json): Json
+  intent: entry the time of the latest progress save
+  jsonout.obj_set(state, "ts", jsonout.json_int(current_time_ms() / 1000))
+end
+
+function ave_points(state: Json): integer
+  intent: calculate operation points from cleared encounters
+  100 * length(jsonout.list_items(jsonout.obj_get(state, "cleared"))) + (if social.flag(state, "completed") then 500 else 0 end)
+end
+
+function ave_own(state: Json, alliance: Json): Json
+  intent: build this device progress entry when mesh identity is available
+  let aid: text = ave_state_aid(state)
+  let uid: text = social.field_text(alliance, "mesh_uid")
+  if social.field_text(state, "qid") == "" or aid == "" or aid == ave.alliance_id() or uid == "" then return jsonout.json_obj([]) end
+  ave_own_fields(state, alliance, aid, uid)
+end
+
+function ave_own_fields(state: Json, alliance: Json, aid: text, uid: text): Json
+  intent: construct the local progress fields
+  let hero: text = unwrap_or(get(ave.team(state), 0), "")
+  let name: text = json_text_or(alliance, "name", "Commander")
+  let identity: Json = jsonout.json_obj([pair_text("aid", aid), pair_text("event", "ave_offline_operation"), pair_text("quest", social.field_text(state, "qid")), pair_text("uid", uid), pair_text("name", if name == "" then "Commander" else name end), pair_int("bg", 0)])
+  let progress: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(identity, "x", jsonout.obj_get(state, "x")), "y", jsonout.obj_get(state, "y")), "cleared", jsonout.json_int(length(jsonout.list_items(jsonout.obj_get(state, "cleared")))))
+  jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(progress, "points", jsonout.json_int(ave_points(state))), "completed", jsonout.json_bool(social.flag(state, "completed"))), "hero", jsonout.json_text(hero)), "ts", jsonout.json_int(social.number(state, "ts", 0)))
+end
+
+function ave_peers_file(): text
+  intent: locate the verified peer progress store
+  path_join(log_dir(), ".fakeserver-ave-peers.json")
+end
+
+function ave_peers_load(): Json
+  intent: load the verified peer progress store
+  if file_exists(ave_peers_file()) and jsonout.is_valid_json(read_file(ave_peers_file())) then
+    let data: Json = jsonout.parse_json(read_file(ave_peers_file()))
+    if jsonout.type_name(data) == "object" then data else jsonout.json_obj([]) end
+  else jsonout.json_obj([]) end
+end
+
+function ave_digits(value: text): boolean
+  intent: require an alliance ID containing only digits
+  if value == "" then return false end
+  mutable i: integer = 0
+  while i < text_length(value) do
+    if not is_digit_char(substring(value, i, 1)) then return false end
+    set i = i + 1
+  end
+  true
+end
+
+function ave_peer_key(entry: Json): text
+  intent: compose the peer progress identity
+  social.field_text(entry, "aid") ++ "|" ++ social.field_text(entry, "quest") ++ "|" ++ social.field_text(entry, "uid")
+end
+
+function ave_accept_peer(entry: Json, uid: text, own: text): boolean
+  intent: reject incomplete records and this device identity
+  let aid: text = social.field_text(entry, "aid")
+  let peer: text = social.field_text(entry, "uid")
+  ave_digits(aid) and social.field_text(entry, "quest") != "" and peer != "" and peer != uid and peer != own
+end
+
+function ave_oldest(store: Json): text
+  intent: find the peer entry with the lowest timestamp
+  mutable key: text = ""
+  mutable stamp: integer = 0
+  for candidate in jsonout.obj_keys(store) do
+    let at: integer = social.number(jsonout.obj_get(store, candidate), "ts", 0)
+    if key == "" or at < stamp then
+      set key = candidate
+      set stamp = at
+    end
+  end
+  key
+end
+
+function ave_merge_peers(req: Json, own: text): Json
+  intent: retain newer verified records within the store limit
+  mutable store: Json = ave_peers_load()
+  let uid: text = social.field_text(req, "uid")
+  for entry in jsonout.list_items(jsonout.obj_get(req, "records")) do
+    if ave_accept_peer(entry, uid, own) then
+      let key: text = ave_peer_key(entry)
+      if not jsonout.obj_has(store, key) or social.number(entry, "ts", 0) > social.number(jsonout.obj_get(store, key), "ts", 0) then set store = jsonout.obj_set(store, key, entry) end
+    end
+  end
+  while jsonout.obj_keys_count(store) > 256 do set store = jsonout.obj_remove(store, ave_oldest(store)) end
+  store
+end
+
+function ave_sync(req: Json): text
+  intent: merge verified peer progress and return local progress
+  let alliance: Json = alliance_load()
+  let store: Json = ave_merge_peers(req, social.field_text(alliance, "mesh_uid"))
+  create_dir(log_dir())
+  write_file(ave_peers_file(), jsonout.encode_compact(store))
+  let own: Json = ave_own(ave_load(), alliance)
+  let records: a list of Json = if jsonout.obj_keys_count(own) == 0 then [] else [own] end
+  let aid: text = ave_aid()
+  compact_envelope(jsonout.json_obj([jsonout.json_pair("own", jsonout.json_list(records)), pair_text("aid", if aid == ave.alliance_id() then "" else aid end)]))
+end
+
+function ave_visible(state: Json, alliance: Json): a list of Json
+  intent: select progress from current alliance members in this operation
+  let aid: text = ave_state_aid(state)
+  if aid == "" or aid == ave.alliance_id() then return [] end
+  let doc: Json = social.document(alliance, aid)
+  let store: Json = ave_peers_load()
+  mutable peers: a list of Json = []
+  for key in jsonout.obj_keys(store) do
+    let peer: Json = jsonout.obj_get(store, key)
+    let uid: text = social.field_text(peer, "uid")
+    if social.field_text(peer, "aid") == aid and social.field_text(peer, "quest") == social.field_text(state, "qid") and uid != social.field_text(alliance, "mesh_uid") and social.field_text(social.member(doc, uid), "uid") != "" then set peers = append(peers, peer) end
+  end
+  peers
+end
+
+function ave_peer_user(peer: Json, tag: text, lead: text): Json
+  intent: render a peer on the board without a local squad
+  let hero: text = social.field_text(peer, "hero")
+  let pos: Json = jsonout.json_obj([pair_int("x", social.number(peer, "x", 0)), pair_int("y", social.number(peer, "y", 0))])
+  jsonout.json_obj([pair_text("name", social.field_text(peer, "name")), pair_text("tag", tag), pair_text("strongestHero", if hero == "" then lead else hero end), jsonout.json_pair("currentPos", pos), jsonout.json_pair("team", jsonout.json_list([])), pair_int("points", social.number(peer, "points", 0))])
+end
+
+function ave_add_users(prog: Json, state: Json): Json
+  intent: add visible members to joined board progression
+  if not social.flag(state, "joined") then return prog end
+  let alliance: Json = alliance_load()
+  let tag: text = social.field_text(social.document(alliance, ave_state_aid(state)), "tag")
+  let lead: text = unwrap_or(get(ave.team(state), 0), "")
+  mutable users: Json = jsonout.obj_get(prog, "users")
+  for peer in ave_visible(state, alliance) do
+    set users = jsonout.obj_set(users, social.field_text(peer, "uid"), ave_peer_user(peer, tag, lead))
+  end
+  jsonout.obj_set(prog, "users", users)
+end
+
+function ave_progression(state: Json): Json
+  intent: build the board with visible alliance members
+  ave_add_users(ave.progression(state), state)
+end
+
+function ave_member_summary(entry: Json): Json
+  intent: extract the member score for the group refresh
+  jsonout.json_obj([pair_text("uid", social.field_text(entry, "uid")), pair_text("name", social.field_text(entry, "name")), pair_int("points", social.number(entry, "points", 0)), pair_int("cleared", social.number(entry, "cleared", 0)), pair_bool("completed", social.flag(entry, "completed"))])
+end
+
+function ave_group_members(state: Json, alliance: Json): a list of Json
+  intent: collect local and visible peer score summaries
+  let own: Json = ave_own(state, alliance)
+  mutable members: a list of Json = if jsonout.obj_keys_count(own) == 0 then [] else [ave_member_summary(own)] end
+  for peer in ave_visible(state, alliance) do set members = append(members, ave_member_summary(peer)) end
+  members
+end
+
+function ave_group_score(state: Json, members: a list of Json): integer
+  intent: total scores including offline local progress
+  mutable score: integer = if length(members) == 0 then ave_points(state) else 0 end
+  for member in members do set score = score + social.number(member, "points", 0) end
+  score
+end
+
 function ave_summary(qid: text): Json
   intent: find the matching operation summary
   let data: Json = jsonout.obj_get(jsonout.parse_json(read_file(path_join(resp_dir(), "GET__quests_quest-list.mono310.json"))), "result")
@@ -2832,7 +3006,7 @@ end
 function ave_active(state: Json): Json
   intent: return the current operation if present
   let qid: text = json_text_or(state, "qid", "")
-  if qid == "" then jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([]))]) else ave.active(state, ave_summary(qid)) end
+  if qid == "" then jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([]))]) else ave.active(state, ave_summary(qid), ave_state_aid(state), ave_progression(state)) end
 end
 
 function ave_group_data(): Json
@@ -2841,7 +3015,9 @@ function ave_group_data(): Json
   let qid: text = json_text_or(state, "qid", "")
   if qid == "" then return jsonout.json_obj([]) end
   let summary: Json = jsonout.json_obj([jsonout.json_pair("cleared", jsonout.obj_get(state, "cleared")), jsonout.json_pair("completed", jsonout.obj_get(state, "completed")), pair_int("visibleClearedCount", length(jsonout.list_items(jsonout.obj_get(state, "cleared"))))])
-  jsonout.json_obj([jsonout.json_pair("progression", jsonout.json_obj([jsonout.json_pair("AvE", jsonout.json_obj([jsonout.json_pair(qid, summary)]))]))])
+  let members: a list of Json = ave_group_members(state, alliance_load())
+  let enriched: Json = jsonout.obj_set(jsonout.obj_set(summary, "members", jsonout.json_list(members)), "score", jsonout.json_int(ave_group_score(state, members)))
+  jsonout.json_obj([jsonout.json_pair("progression", jsonout.json_obj([jsonout.json_pair("AvE", jsonout.json_obj([jsonout.json_pair(qid, enriched)]))]))])
 end
 
 function ave_group_update(): Json
@@ -2853,7 +3029,7 @@ function ave_begin(p: text, req: Json): text
   intent: reset and start the chosen operation
   let qid: text = last_segment(p)
   if not ave.is_qid(qid) then return "" end
-  let state: Json = ave.start(qid, jsonout.obj_get(req, "difficulty"), current_time_ms() / 1000)
+  let state: Json = ave_stamp(jsonout.obj_set(ave.start(qid, jsonout.obj_get(req, "difficulty"), current_time_ms() / 1000), "aid", jsonout.json_text(ave_aid())))
   ave_save(state)
   spaced_envelope(ave_active(state))
 end
@@ -2874,8 +3050,8 @@ function ave_join(p: text, req: Json): text
     set members = append(members, jsonout.json_text(member))
   end
   let joined: Json = jsonout.obj_set(jsonout.obj_set(state, "team", jsonout.json_list(members)), "joined", jsonout.json_bool(true))
-  ave_save(joined)
-  spaced_envelope(jsonout.json_obj([jsonout.json_pair("results", jsonout.json_list([])), jsonout.json_pair("progression", ave.progression(joined)), jsonout.json_pair("teamData", ave_team_data(joined))]))
+  ave_save(ave_stamp(joined))
+  spaced_envelope(jsonout.json_obj([jsonout.json_pair("results", jsonout.json_list([])), jsonout.json_pair("progression", ave_progression(joined)), jsonout.json_pair("teamData", ave_team_data(joined))]))
 end
 
 function ave_cleared_at(state: Json, x: integer, y: integer): boolean
@@ -2908,12 +3084,12 @@ function ave_move_reply(state: Json, dx: integer, dy: integer): text
   let x: integer = jsonout.as_int(jsonout.obj_get(state, "x"))
   let y: integer = jsonout.as_int(jsonout.obj_get(state, "y"))
   let moved: Json = ave_moved_state(state, dx, dy)
-  ave_save(moved)
+  ave_save(ave_stamp(moved))
   let offx: integer = jsonout.as_int(jsonout.obj_get(moved, "x")) - x
   let offy: integer = jsonout.as_int(jsonout.obj_get(moved, "y")) - y
   let reply: Json = if jsonout.as_bool(jsonout.obj_get(moved, "pending")) then gamedata.build_quest_movedir("1.1.1", offx, offy, x, y, ave.team(state)) else gamedata.build_quest_movedir_completed("1.1.1", offx, offy, x, y, ave.team(state)) end
   let progression: Json = jsonout.obj_set(jsonout.obj_get(reply, "progression"), "cleared", jsonout.obj_get(state, "cleared"))
-  spaced_envelope(jsonout.obj_set(jsonout.obj_set(reply, "progression", progression), "teamData", ave_team_data(moved)))
+  spaced_envelope(jsonout.obj_set(jsonout.obj_set(reply, "progression", ave_add_users(progression, moved)), "teamData", ave_team_data(moved)))
 end
 
 function ave_move(p: text): text
@@ -2940,9 +3116,9 @@ function ave_fight_reply(state: Json, req: Json): text
   let encounter: QuestEncounter = gamedata.quest_encounter_at("1.1.1", x, y)
   let won: boolean = uppercase(resolved_outcome(req)) == "WON" and ave_pending_at(state, x, y)
   let after: Json = ave_fight_state(state, won, encounter.final_boss)
-  ave_save(after)
+  ave_save(ave_stamp(after))
   let pos: Position = Position { qid: "1.1.1", x: x, y: y, pending: true, completed: false, cleared: [] }
-  let payload: Json = jsonout.json_obj([pair_text("qid", json_text_or(req, "qid", "")), pair_text("battleId", json_text_or(req, "id", "")), jsonout.json_pair("results", jsonout.json_list(fight_result_actions(pos, encounter, won))), jsonout.json_pair("progression", ave.progression(after))])
+  let payload: Json = jsonout.json_obj([pair_text("qid", json_text_or(req, "qid", "")), pair_text("battleId", json_text_or(req, "id", "")), jsonout.json_pair("results", jsonout.json_list(fight_result_actions(pos, encounter, won))), jsonout.json_pair("progression", ave_progression(after))])
   let item: Json = jsonout.json_obj([pair_text("component", "QuestsManager"), pair_text("channel", ""), pair_text("message", "match-resolved"), jsonout.json_pair("payload", payload)])
   spaced_envelope_async(jsonout.json_obj([]), [item])
 end
@@ -2952,7 +3128,7 @@ function ave_resync(req: Json): text
   let qid: text = json_text_or(req, "qid", "")
   let state: Json = ave_load()
   if not ave.is_qid(qid) or ave.base_qid(qid) != json_text_or(state, "qid", "") then spaced_envelope(jsonout.json_obj([jsonout.json_pair("quests", jsonout.json_obj([]))])) else
-    spaced_envelope(jsonout.json_obj([jsonout.json_pair("quests", jsonout.json_obj([jsonout.json_pair(qid, jsonout.json_obj([jsonout.json_pair("progression", ave.progression(state))]))]))]))
+    spaced_envelope(jsonout.json_obj([jsonout.json_pair("quests", jsonout.json_obj([jsonout.json_pair(qid, jsonout.json_obj([jsonout.json_pair("progression", ave_progression(state))]))]))]))
   end
 end
 
@@ -3374,6 +3550,7 @@ end
 public function dynamic(path: text, btxt: text): text
   intent: encode
   let p: text = unwrap_or(get(split(path, "?"), 0), path)
+  if ends_with(p, "/tftf/ave/sync") then return ave_sync(request_object(btxt)) end
   if ends_with(p, "/chat/data") then return compact_envelope(chat.add_chat_for(jsonout.json_obj([]), social.current_aid(alliance_load()))) end
   if ends_with(p, "/chat/token") then return compact_envelope(jsonout.json_obj([])) end
   let static: text = static_dynamic(path, p, btxt)
@@ -3590,6 +3767,10 @@ end
 
 function respond_to(req: Request, path: text): nothing
   intent: answer a request with the dynamic, canned or default body
+  if ends_with(req.path, "/tftf/ave/sync") and req.method != "POST" then
+    http_respond_with_headers(405, {"Content-Type": "application/json", "Allow": "POST"}, alliance_error("AvE sync requires POST."))
+    return
+  end
   if ends_with(req.path, "/tftf/alliance/sync") and req.method != "POST" then
     http_respond_with_headers(405, {"Content-Type": "application/json", "Allow": "POST"}, alliance_error("Alliance sync requires POST."))
     return
@@ -3605,7 +3786,7 @@ function request_loop(): nothing
     let req: Request = http_next_request()
     let path: text = request_url(req)
     log_request(req, path)
-    if req.method == "HEAD" then http_respond_with_headers(200, {"Content-Length": "0"}, "") else respond_to(req, path) end
+    if req.method == "HEAD" and not ends_with(req.path, "/tftf/ave/sync") then http_respond_with_headers(200, {"Content-Length": "0"}, "") else respond_to(req, path) end
   end
 end
 
