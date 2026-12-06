@@ -1,0 +1,53 @@
+use fakeserver
+use jsonout
+use chat
+
+function report(name: text, passed: boolean): integer
+  intent: print one social test result
+  if passed then print("[ok] " ++ name) 0 else print("[!] " ++ name) 1 end
+end
+
+function result(path: text): Json
+  intent: read a dynamic response result
+  jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic(path, "")), "result")
+end
+
+function gate(level: integer): boolean
+  intent: check both inventory endpoints at one profile level
+  write_file(path_join(fakeserver.log_dir(), ".fakeserver-xp"), to_text(fakeserver.level_xp_threshold(level)))
+  let inventory: Json = result("/inventory")
+  let account: Json = jsonout.obj_get(result("/account/data"), "inventory")
+  let expected: integer = if level >= 2 then 1 else 0 end
+  jsonout.as_int(jsonout.obj_get(inventory, "alliance_join_entitlement")) == expected and jsonout.as_int(jsonout.obj_get(inventory, "alliance_creation_entitlement")) == expected and jsonout.encode_compact(account) == jsonout.encode_compact(inventory) and jsonout.as_int(jsonout.obj_get(account, "repair_kit")) == 999 and jsonout.as_int(jsonout.obj_get(account, "team_repair_kit")) == 1 and jsonout.as_int(jsonout.obj_get(account, "revive_kit")) == 1
+end
+
+function milestone(): boolean
+  intent: check the alliance join unlock milestone
+  let node: Json = unwrap_or(get(jsonout.list_items(fakeserver.level_milestones_json()), 1), jsonout.json_obj([]))
+  let redeemer: Json = jsonout.obj_get(node, "redeemer")
+  jsonout.as_text(jsonout.obj_get(node, "tag")) == "alliance_join" and jsonout.as_text(jsonout.obj_get(node, "category")) == "xp" and jsonout.as_int(jsonout.obj_get(node, "level_num")) == 2 and jsonout.as_text(jsonout.obj_get(redeemer, "t")) == "inv" and jsonout.as_text(jsonout.obj_get(redeemer, "n")) == "alliance_join_entitlement" and jsonout.as_int(jsonout.obj_get(redeemer, "q")) == 1
+end
+
+function rooms(): boolean
+  intent: check chat configuration for an alliance and no alliance
+  let empty: a list of Json = jsonout.list_items(jsonout.obj_get(chat.chat_config(""), "rooms"))
+  let joined: a list of Json = jsonout.list_items(jsonout.obj_get(chat.chat_config("3000000000001"), "rooms"))
+  let first: Json = unwrap_or(get(empty, 0), jsonout.json_obj([]))
+  let alliance: Json = unwrap_or(get(joined, 1), jsonout.json_obj([]))
+  length(empty) == 1 and jsonout.as_text(jsonout.obj_get(first, "name")) == "global" and length(joined) == 6 and jsonout.as_text(jsonout.obj_get(alliance, "name")) == "3000000000001"
+end
+
+function main(): nothing
+  intent: verify alliance unlock and default membership
+  create_dir(fakeserver.log_dir())
+  mutable failed: integer = 0
+  set failed = failed + report("level one inventory", gate(1))
+  set failed = failed + report("level two inventory", gate(2))
+  set failed = failed + report("alliance join milestone", milestone())
+  set failed = failed + report("alliance chat configuration", rooms())
+  let alliance: Json = jsonout.obj_get(result("/alliances/refresh"), "alliance")
+  set failed = failed + report("default offline alliance", jsonout.as_text(jsonout.obj_get(alliance, "uid")) == "2000000000001")
+  print(to_text(5 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  if failed > 0 then exit_process(1) end
+end
+main()

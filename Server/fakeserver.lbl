@@ -209,7 +209,8 @@ end
 public function level_milestones_json(): Json
   intent: encode the alliance mission unlock milestone
   let redeemer: Json = jsonout.json_obj([pair_text("t", "gent"), pair_text("n", "ave_join"), pair_int("q", 1)])
-  jsonout.json_list([jsonout.json_obj([pair_text("tag", "ave_join"), pair_text("category", "xp"), pair_int("level_num", ave_join_level()), jsonout.json_pair("redeemer", redeemer)])])
+  let join: Json = jsonout.json_obj([pair_text("t", "inv"), pair_text("n", "alliance_join_entitlement"), pair_int("q", 1)])
+  jsonout.json_list([jsonout.json_obj([pair_text("tag", "ave_join"), pair_text("category", "xp"), pair_int("level_num", ave_join_level()), jsonout.json_pair("redeemer", redeemer)]), jsonout.json_obj([pair_text("tag", "alliance_join"), pair_text("category", "xp"), pair_int("level_num", ave_join_level()), jsonout.json_pair("redeemer", join)])])
 end
 
 public function level_rewards_json(xp: integer): Json
@@ -249,7 +250,8 @@ end
 function account_alliance_result(data: Json, path: text): Json
   intent: add the alliance and level milestones to account data
   let updated: Json = jsonout.obj_set(data, "levelrewards_milestones", level_milestones_json())
-  jsonout.obj_set(updated, "alliance", alliance_for_path(path, data))
+  let alliance: Json = jsonout.obj_set(updated, "alliance", alliance_for_path(path, data))
+  jsonout.obj_set(alliance, "inventory", inventory_json())
 end
 
 function account_data_response(path: text): text
@@ -277,9 +279,15 @@ function update_inventory_count(name: text, delta: integer): nothing
   write_file(inventory_file(), "repair_kit|" ++ to_text(repair) ++ "\nteam_repair_kit|" ++ to_text(team) ++ "\nrevive_kit|" ++ to_text(revive) ++ "\n")
 end
 
+function inventory_json(): Json
+  intent: return persisted item counts and level gated alliance entitlements
+  let unlocked: integer = if level_for_xp(player_xp()) >= ave_join_level() then 1 else 0 end
+  jsonout.json_obj([pair_int("repair_kit", inventory_count("repair_kit")), pair_int("team_repair_kit", inventory_count("team_repair_kit")), pair_int("revive_kit", inventory_count("revive_kit")), pair_int("alliance_join_entitlement", unlocked), pair_int("alliance_creation_entitlement", unlocked)])
+end
+
 function inventory_response(): text
   intent: return persisted item counts in the InventoryManager wire shape
-  compact_envelope(jsonout.json_obj([jsonout.json_pair("repair_kit", jsonout.json_int(inventory_count("repair_kit"))), jsonout.json_pair("team_repair_kit", jsonout.json_int(inventory_count("team_repair_kit"))), jsonout.json_pair("revive_kit", jsonout.json_int(inventory_count("revive_kit")))]))
+  compact_envelope(inventory_json())
 end
 
 function completed_tutorial(tid: text): Pair

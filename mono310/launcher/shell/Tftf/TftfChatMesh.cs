@@ -21,6 +21,7 @@ public static class TftfChatMesh
     public static volatile bool Paused;
     public static volatile string LastError = "";
     public static Func<string, string[]> RoomMembers;
+    public static Func<IEnumerable<string>> Rooms;
     public static string Uid { get { lock (Gate) return identity == null ? "" : identity.Uid; } }
     static void Error(Exception e) { LastError = e.Message; UnityEngine.Debug.Log("[CHATMESH] " + e.Message); }
     static string S(JObj o, string key) { return o == null || o[key] == null ? "" : Convert.ToString(o[key]); }
@@ -129,7 +130,9 @@ public static class TftfChatMesh
     }
     static void Digest(string link) {
         var entries = new List<string>(); entries.Add("global:" + Latest("global"));
-        foreach (string room in Store.Keys) if (room != "global" && Shared(room) && Contains(Members(room),Uid)) { string entry = room + ":" + Latest(room); if (string.Join(",",entries.ToArray()).Length + entry.Length + Uid.Length + 5 > 1100) break; entries.Add(entry); }
+        var rooms = new HashSet<string>(Store.Keys);
+        if (Rooms != null) { var extra = Rooms(); if (extra != null) foreach (string room in extra) if (room != null) rooms.Add(room); }
+        foreach (string room in rooms) if (room != "global" && Shared(room) && Contains(Members(room),Uid)) { string entry = room + ":" + Latest(room); if (string.Join(",",entries.ToArray()).Length + entry.Length + Uid.Length + 5 > 1100) break; entries.Add(entry); }
         TftfMesh.ToNeighbour(link,"CH " + Uid + " " + string.Join(",",entries.ToArray()));
     }
     static long Latest(string room) { List<Record> list; long ts = 0; if (Store.TryGetValue(room,out list)) foreach (var r in list) ts = Math.Max(ts,r.Ts); return ts; }
