@@ -35,11 +35,12 @@ function event_ok(event: Json): boolean
 end
 
 function tuning_level_ok(method: text, path: text): boolean
-  intent: check the served alliance mission level lock
+  intent: check the served alliance level locks
   let result: Json = jsonout.obj_get(jsonout.parse_json(fakeserver.resolve_response(method, path).body), "result")
   let tuning: Json = unwrap_or(get(jsonout.list_items(result), 0), jsonout.json_obj([]))
   let lock: Json = jsonout.obj_get(jsonout.obj_get(tuning, "level_lock_tuning"), "fightLanding_avx")
-  jsonout.as_int(jsonout.obj_get(lock, "ml")) == 2
+  let alliance: Json = jsonout.obj_get(jsonout.obj_get(tuning, "level_lock_tuning"), "buttonAlliance")
+  jsonout.as_int(jsonout.obj_get(lock, "ml")) == 2 and jsonout.as_int(jsonout.obj_get(alliance, "ml")) == 2
 end
 
 function test_tuning_level(): boolean
