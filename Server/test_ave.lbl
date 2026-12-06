@@ -1,0 +1,102 @@
+use fakeserver
+use gamedata
+use jsonout
+
+function report(name: text, passed: boolean): integer
+  intent: print a test result
+  if passed then
+    print("[ok] " ++ name)
+    0
+  else
+    print("[!] " ++ name)
+    1
+  end
+end
+
+function file_result(name: text): Json
+  intent: read the result from a response file
+  jsonout.obj_get(jsonout.parse_json(read_file(path_join(gamedata.resp_dir(), name))), "result")
+end
+
+function contains_text_item(items: Json, value: text): boolean
+  intent: find a text value in an array
+  mutable found: boolean = false
+  for item in jsonout.list_items(items) do
+    if jsonout.as_text(item) == value then set found = true end
+  end
+  found
+end
+
+function event_ok(event: Json): boolean
+  intent: check a running event refers to the operation
+  let names: Json = jsonout.obj_get(jsonout.obj_get(event, "ave"), "quest_sets")
+  jsonout.as_text(jsonout.obj_get(event, "eventtype")) == "ave" and jsonout.as_text(jsonout.obj_get(event, "state")) == "Running" and contains_text_item(names, "OFFLINE OPERATION")
+end
+
+function test_event(): boolean
+  intent: check the served event
+  let data: Json = jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic("/autorefresh/events/refresh", "")), "result")
+  mutable found: boolean = false
+  for event in jsonout.list_items(jsonout.obj_get(data, "events")) do
+    if jsonout.as_text(jsonout.obj_get(event, "eventtype")) == "ave" then
+      if event_ok(event) then set found = true end
+    end
+  end
+  found
+end
+
+function summary_ok(q: Json, id: text, difficulty: text, mission: integer): boolean
+  intent: check one unlocked free operation difficulty
+  jsonout.as_text(jsonout.obj_get(q, "id")) == id and jsonout.as_text(jsonout.obj_get(q, "difficulty")) == difficulty and jsonout.as_bool(jsonout.obj_get(q, "unlocked")) and not jsonout.obj_has(q, "minCost") and not jsonout.obj_has(q, "maxCost") and jsonout.as_int(jsonout.obj_get(q, "act")) == 1 and jsonout.as_int(jsonout.obj_get(q, "chapter")) == 1 and jsonout.as_int(jsonout.obj_get(q, "mission")) == mission
+end
+
+function operation_ok(s: Json): boolean
+  intent: check the operation set and its three difficulties
+  let qs: a list of Json = jsonout.list_items(jsonout.obj_get(s, "availableQuests"))
+  let empty: Json = jsonout.json_obj([])
+  jsonout.as_text(jsonout.obj_get(s, "setName")) == "OFFLINE OPERATION" and length(qs) == 3 and summary_ok(unwrap_or(get(qs, 0), empty), "ave-normal", "normal", 1) and summary_ok(unwrap_or(get(qs, 1), empty), "ave-heroic", "heroic", 2) and summary_ok(unwrap_or(get(qs, 2), empty), "ave-master", "master", 3)
+end
+
+function test_quests(): boolean
+  intent: check exactly one AvE set is present in the mono quest list
+  mutable count: integer = 0
+  mutable ok: boolean = false
+  for s in jsonout.list_items(file_result("GET__quests_quest-list.mono310.json")) do
+    if jsonout.as_text(jsonout.obj_get(s, "category")) == "AvE" then
+      set count = count + 1
+      set ok = operation_ok(s)
+    end
+  end
+  count == 1 and ok
+end
+
+function leader_has_bank_spend(data: Json): boolean
+  intent: check the leader entitlement in account configuration
+  let ranks: Json = jsonout.obj_get(jsonout.obj_get(data, "config"), "ranks")
+  contains_text_item(jsonout.obj_get(jsonout.obj_get(ranks, "leader"), "entitlements"), "bank_spend")
+end
+
+function test_entitlements(): boolean
+  intent: check both login and account data rank configurations
+  leader_has_bank_spend(file_result("GET__account_data.json")) and leader_has_bank_spend(file_result("POST__auth_login.json"))
+end
+
+function test_alliance_rank(): boolean
+  intent: check the refreshed member rank is leader text
+  let data: Json = jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic("/alliances/refresh", "")), "result")
+  let member: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(data, "members")), 0), jsonout.json_obj([]))
+  jsonout.as_text(jsonout.obj_get(member, "rank")) == "leader"
+end
+
+function main(): nothing
+  intent: run the alliance operation tests
+  mutable failed: integer = 0
+  set failed = failed + report("event", test_event())
+  set failed = failed + report("quests", test_quests())
+  set failed = failed + report("entitlements", test_entitlements())
+  set failed = failed + report("alliance rank", test_alliance_rank())
+  print(to_text(4 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  if failed > 0 then exit_process(1) end
+end
+
+main()
