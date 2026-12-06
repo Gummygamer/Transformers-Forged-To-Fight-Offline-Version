@@ -193,6 +193,23 @@ public function level_for_xp(xp: integer): integer
   level
 end
 
+public function ave_join_level(): integer
+  intent: define the profile level that unlocks alliance missions
+  2
+end
+
+public function entitlements_json(level: integer): Json
+  intent: encode active entitlements for the profile level
+  let act: Json = if level >= ave_join_level() then jsonout.json_obj([jsonout.json_pair("ave_join", jsonout.json_obj([jsonout.json_pair("a", jsonout.json_bool(true)), pair_int("e", -1), pair_text("s", "level")]))]) else jsonout.json_obj([]) end
+  jsonout.json_obj([jsonout.json_pair("act", act), jsonout.json_pair("desc", jsonout.json_obj([]))])
+end
+
+public function level_milestones_json(): Json
+  intent: encode the alliance mission unlock milestone
+  let redeemer: Json = jsonout.json_obj([pair_text("t", "gent"), pair_text("n", "ave_join"), pair_int("q", 1)])
+  jsonout.json_list([jsonout.json_obj([pair_text("tag", "ave_join"), pair_text("category", "xp"), pair_int("level_num", ave_join_level()), jsonout.json_pair("redeemer", redeemer)])])
+end
+
 public function level_rewards_json(xp: integer): Json
   intent: encode the levelrewards status that LevelRewardsManager reads (xp category)
   let level: integer = level_for_xp(xp)
@@ -204,12 +221,16 @@ function xp_award(won: boolean): integer
   if won then 120 else 40 end
 end
 
-function xp_async_items(before: integer, after: integer): a list of Json
+public function xp_async_items(before: integer, after: integer): a list of Json
   intent: tell the client its new experience balance and, on a level change, its new level
   let balance: Json = jsonout.json_obj([pair_text("resource", "xp"), jsonout.json_pair("balance", jsonout.json_int(after)), jsonout.json_pair("max", jsonout.json_int(999999999))])
   mutable items: a list of Json = [jsonout.json_obj([pair_text("component", "ResourcesManager"), pair_text("channel", ""), pair_text("message", "update"), jsonout.json_pair("payload", jsonout.json_list([balance]))])]
   if level_for_xp(after) > level_for_xp(before) then
     set items = append(items, jsonout.json_obj([pair_text("component", "LevelRewardsManager"), pair_text("channel", ""), pair_text("message", "level-up"), jsonout.json_pair("payload", jsonout.json_obj([jsonout.json_pair("levelrewards", level_rewards_json(after))]))]))
+  end
+  if level_for_xp(before) < ave_join_level() and level_for_xp(after) >= ave_join_level() then
+    let payload: Json = jsonout.json_obj([jsonout.json_pair("result", entitlements_json(level_for_xp(after)))])
+    set items = append(items, jsonout.json_obj([pair_text("component", "GameEntitlementsManager"), pair_text("channel", ""), pair_text("message", "update"), jsonout.json_pair("payload", payload)]))
   end
   items
 end
@@ -235,7 +256,8 @@ function account_data_response(path: text): text
   let info: Json = if jsonout.type_name(jsonout.obj_get(res, "user_info")) == "object" then jsonout.obj_get(res, "user_info") else jsonout.json_obj([]) end
   let info2: Json = jsonout.obj_set(info, "xp", jsonout.json_obj([pair_int("v", xp), pair_int("max", 999999999)]))
   let result2: Json = jsonout.obj_set(jsonout.obj_set(result, "res", jsonout.obj_set(res, "user_info", info2)), "levelrewards", level_rewards_json(xp))
-  compact_envelope(result2)
+  let result3: Json = jsonout.obj_set(result2, "ent", entitlements_json(level_for_xp(xp)))
+  compact_envelope(jsonout.obj_set(result3, "levelrewards_milestones", level_milestones_json()))
 end
 
 function update_inventory_count(name: text, delta: integer): nothing
@@ -2851,6 +2873,7 @@ function profile_dynamic(path: text, p: text, btxt: text): text
   intent: encode
   if ends_with("/" ++ trim_path(p), "/userprofile") then user_profile_response(path, btxt)
   else if ends_with(p, "/account/data") then account_data_response(path)
+  else if ends_with(p, "/gameentitlements/refresh") then compact_envelope(entitlements_json(level_for_xp(player_xp())))
   else if ends_with(p, "/account/check-name") then account_name_response(path, btxt, false)
   else if ends_with(p, "/account/name") then account_name_response(path, btxt, true)
   else "" end

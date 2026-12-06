@@ -791,8 +791,59 @@ function test_account_name_renames_the_session(): boolean
   jsonout.type_name(jsonout.obj_get(response(checked), "error")) == "null" and contains_text(refused, "\"err\"") and user_name == "Prime_One" and fakeserver.session_for_token(session.stoken).name == "Prime_One" and fakeserver.clean_nickname("ab") == "" and fakeserver.clean_nickname("A52 de X") == ""
 end
 
-function main_group_4(): integer
-  intent: run
+function ave_entry(ent: Json): Json
+  intent: get the alliance mission entitlement
+  jsonout.obj_get(jsonout.obj_get(ent, "act"), "ave_join")
+end
+
+function active_ave_entry(level: integer): boolean
+  intent: check the active alliance mission entitlement fields
+  let entry: Json = ave_entry(fakeserver.entitlements_json(level))
+  jsonout.as_bool(jsonout.obj_get(entry, "a")) and jsonout.as_int(jsonout.obj_get(entry, "e")) == -1
+end
+
+function test_ave_join_entitlement_follows_level(): boolean
+  intent: test
+  not jsonout.obj_has(jsonout.obj_get(fakeserver.entitlements_json(1), "act"), "ave_join") and active_ave_entry(2) and active_ave_entry(10)
+end
+
+function entitlement_matches_current_level(ent: Json): boolean
+  intent: check the entitlement matches the saved profile level
+  let act: Json = jsonout.obj_get(ent, "act")
+  jsonout.type_name(act) == "object" and jsonout.obj_has(act, "ave_join") == (fakeserver.level_for_xp(fakeserver.player_xp()) >= 2)
+end
+
+function test_account_data_serves_ent_and_ave_milestone(): boolean
+  intent: test
+  let data: Json = result(fakeserver.dynamic("/account/data?x=1", ""))
+  let milestone: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(data, "levelrewards_milestones")), 0), jsonout.json_obj([]))
+  let redeemer: Json = jsonout.obj_get(milestone, "redeemer")
+  entitlement_matches_current_level(jsonout.obj_get(data, "ent")) and jsonout.as_text(jsonout.obj_get(redeemer, "t")) == "gent" and jsonout.as_text(jsonout.obj_get(redeemer, "n")) == "ave_join" and jsonout.as_int(jsonout.obj_get(milestone, "level_num")) == 2
+end
+
+function test_gameentitlements_refresh_matches_level(): boolean
+  intent: test
+  entitlement_matches_current_level(result(fakeserver.dynamic("/gameentitlements/refresh?api=3", "")))
+end
+
+function entitlement_push(items: a list of Json): Json
+  intent: find the entitlement update in async items
+  mutable found: Json = jsonout.json_obj([])
+  for item in items do
+    if jsonout.as_text(jsonout.obj_get(item, "component")) == "GameEntitlementsManager" then set found = item end
+  end
+  found
+end
+
+function test_level_two_crossing_pushes_entitlement_update(): boolean
+  intent: test
+  let push: Json = entitlement_push(fakeserver.xp_async_items(0, 100))
+  let ent: Json = jsonout.obj_get(jsonout.obj_get(push, "payload"), "result")
+  jsonout.as_text(jsonout.obj_get(push, "message")) == "update" and jsonout.obj_has(jsonout.obj_get(ent, "act"), "ave_join") and not jsonout.obj_has(entitlement_push(fakeserver.xp_async_items(100, 300)), "component") and not jsonout.obj_has(entitlement_push(fakeserver.xp_async_items(0, 50)), "component")
+end
+
+function main_group_4_existing(): integer
+  intent: run existing profile and login tests
   mutable failed: integer = 0
   set failed = failed + report("test_login_reports_arena_capable_account_level", test_login_reports_arena_capable_account_level())
   set failed = failed + report("test_login_names_player_with_nickname_not_device", test_login_names_player_with_nickname_not_device())
@@ -807,9 +858,26 @@ function main_group_4(): integer
   set failed = failed + report("test_odr_manifest_served_from_dir", test_odr_manifest_served_from_dir())
   set failed = failed + report("test_odr_manifest_missing_dir_falls_back", test_odr_manifest_missing_dir_falls_back())
   set failed = failed + report("test_every_custom_story_quest_is_unlocked_by_progression", test_every_custom_story_quest_is_unlocked_by_progression())
+  failed
+end
+
+function main_group_4_remaining(): integer
+  intent: run
+  mutable failed: integer = 0
+  set failed = failed + main_group_4_existing()
   set failed = failed + report("test_level_curve_is_monotonic", test_level_curve_is_monotonic())
   set failed = failed + report("test_account_data_reports_level_and_xp", test_account_data_reports_level_and_xp())
   set failed = failed + report("test_arena_series_fights_every_matchup_in_order", test_arena_series_fights_every_matchup_in_order())
+  failed
+end
+
+function main_group_4(): integer
+  intent: run
+  mutable failed: integer = main_group_4_remaining()
+  set failed = failed + report("test_ave_join_entitlement_follows_level", test_ave_join_entitlement_follows_level())
+  set failed = failed + report("test_account_data_serves_ent_and_ave_milestone", test_account_data_serves_ent_and_ave_milestone())
+  set failed = failed + report("test_gameentitlements_refresh_matches_level", test_gameentitlements_refresh_matches_level())
+  set failed = failed + report("test_level_two_crossing_pushes_entitlement_update", test_level_two_crossing_pushes_entitlement_update())
   failed
 end
 
@@ -825,7 +893,7 @@ function main(): nothing
   if sharding.is_sharded() then
   print("shard " ++ to_text(sharding.shard_index()) ++ ": " ++ to_text(failed) ++ " failed")
 else
-  print(to_text(41 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(50 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
 end
   if failed > 0 then
   exit_process(1)
