@@ -1,0 +1,40 @@
+use fakeserver
+use jsonout
+
+function report(name: text, passed: boolean): integer
+  intent: print a test result
+  if passed then print("[ok] " ++ name) 0 else print("[!] " ++ name) 1 end
+end
+
+function result(path: text): Json
+  intent: read a dynamic response result
+  jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic(path, "")), "result")
+end
+
+function global_room(config: Json): boolean
+  intent: find a global chat room
+  for room in jsonout.list_items(jsonout.obj_get(config, "rooms")) do
+    if jsonout.as_text(jsonout.obj_get(room, "type")) == "global" then return true end
+  end
+  false
+end
+
+function test_chat(data: Json): boolean
+  intent: check the local chat configuration
+  let config: Json = jsonout.obj_get(data, "chat")
+  jsonout.as_bool(jsonout.obj_get(data, "chatEnabled")) and starts_with(jsonout.as_text(jsonout.obj_get(config, "url")), "ws://127.0.0.1:8091") and global_room(config)
+end
+
+function main(): nothing
+  intent: check local chat endpoints
+  let account: Json = result("/account/data")
+  let data: Json = result("/chat/data")
+  mutable failed: integer = 0
+  set failed = failed + report("account chat", test_chat(account))
+  set failed = failed + report("chat data", test_chat(data) and jsonout.encode_compact(jsonout.obj_get(data, "chat")) == jsonout.encode_compact(jsonout.obj_get(account, "chat")))
+  set failed = failed + report("chat token", jsonout.type_name(result("/chat/token")) == "object")
+  set failed = failed + report("alliance preserved", jsonout.obj_has(account, "alliance"))
+  set failed = failed + report("ave preserved", jsonout.obj_has(result("/autorefresh/ave/refresh"), "ave"))
+  if failed > 0 then exit_process(1) end
+end
+main()

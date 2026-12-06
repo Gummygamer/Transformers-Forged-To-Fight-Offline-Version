@@ -3,6 +3,7 @@ use gamedata
 use server_paths
 use raid
 use ave
+use chat
 use raid_network
 use upgrades
 use gacha
@@ -264,7 +265,7 @@ function account_data_response(path: text): text
   let info2: Json = jsonout.obj_set(info, "xp", jsonout.json_obj([pair_int("v", xp), pair_int("max", 999999999)]))
   let result2: Json = jsonout.obj_set(jsonout.obj_set(result, "res", jsonout.obj_set(res, "user_info", info2)), "levelrewards", level_rewards_json(xp))
   let result3: Json = jsonout.obj_set(result2, "ent", entitlements_json(level_for_xp(xp)))
-  compact_envelope(account_alliance_result(result3, path))
+  compact_envelope(chat.add_chat(account_alliance_result(result3, path)))
 end
 
 function update_inventory_count(name: text, delta: integer): nothing
@@ -3113,6 +3114,8 @@ end
 public function dynamic(path: text, btxt: text): text
   intent: encode
   let p: text = unwrap_or(get(split(path, "?"), 0), path)
+  if ends_with(p, "/chat/data") then return compact_envelope(chat.add_chat(jsonout.json_obj([]))) end
+  if ends_with(p, "/chat/token") then return compact_envelope(jsonout.json_obj([])) end
   let static: text = static_dynamic(path, p, btxt)
   if static != "" then
   static

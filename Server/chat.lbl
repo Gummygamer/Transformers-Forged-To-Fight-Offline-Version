@@ -1,0 +1,21 @@
+use jsonout
+
+function room(name: text, kind: text): Json
+  intent: build a chat room descriptor
+  jsonout.json_obj([jsonout.json_pair("name", jsonout.json_text(name)), jsonout.json_pair("type", jsonout.json_text(kind)), jsonout.json_pair("attr", jsonout.json_obj([]))])
+end
+
+public function chat_config(alliance_id: text): Json
+  intent: build local chat configuration, alliance id, officer id plus o, battlegroups id plus _bg and index
+  let rooms: Json = jsonout.json_list([room("global", "global"), room(alliance_id, "alliance"), room(alliance_id ++ "o", "alliance_leadership"), room(alliance_id ++ "_bg0", "ave"), room(alliance_id ++ "_bg1", "ave"), room(alliance_id ++ "_bg2", "ave")])
+  jsonout.json_obj([jsonout.json_pair("url", jsonout.json_text("ws://127.0.0.1:8091/chat")), jsonout.json_pair("rooms", rooms), jsonout.json_pair("client_ctr_attr", jsonout.json_obj([])), jsonout.json_pair("splitToken", jsonout.json_text("--")), jsonout.json_pair("roomPostfix", jsonout.json_text(""))])
+end
+
+public function add_chat(data: Json): Json
+  intent: add local chat fields to account data
+  let a: Json = jsonout.obj_set(data, "chatEnabled", jsonout.json_bool(true))
+  let b: Json = jsonout.obj_set(a, "chat", chat_config("2000000000001"))
+  let c: Json = if jsonout.obj_has(b, "friends") then b else jsonout.obj_set(b, "friends", jsonout.json_list([])) end
+  let d: Json = jsonout.obj_set(c, "chat_ban", jsonout.json_obj([]))
+  if jsonout.obj_has(d, "max_friends") then d else jsonout.obj_set(d, "max_friends", jsonout.json_int(0)) end
+end

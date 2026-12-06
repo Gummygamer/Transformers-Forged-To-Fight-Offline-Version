@@ -1,0 +1,55 @@
+using System;
+using System.IO;
+using System.Net.Sockets;
+using System.Text;
+using System.Collections.Generic;
+using Tftf.Odr;
+
+class Harness
+{
+    static void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine("ok " + name); }
+    static List<object> A(params object[] v) { return new List<object>(v); }
+    static JObj O(params object[] v) { var o=new JObj(); for(int i=0;i<v.Length;i+=2)o[(string)v[i]]=v[i+1]; return o; }
+    class Peer : IDisposable
+    {
+        readonly TcpClient client = new TcpClient(); readonly NetworkStream stream;
+        public Peer() {
+            client.Connect("127.0.0.1",8091); client.ReceiveTimeout=3000; stream=client.GetStream();
+            byte[] req=Encoding.ASCII.GetBytes("GET /chat HTTP/1.1\r\nHost: 127.0.0.1:8091\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: io.sparx.chat\r\n\r\n"); stream.Write(req,0,req.Length);
+            var sb=new StringBuilder(); while(!sb.ToString().EndsWith("\r\n\r\n")) { int b=stream.ReadByte(); if(b<0)throw new Exception("handshake EOF"); sb.Append((char)b); }
+            string s=sb.ToString(); Check(s.Contains("101 Switching Protocols") && s.Contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") && s.Contains("Sec-WebSocket-Protocol: io.sparx.chat"),"handshake");
+        }
+        public void Frame(int op, byte[] data) {
+            var h=new List<byte>(); h.Add((byte)(128|op)); if(data.Length<126)h.Add((byte)(128|data.Length)); else {h.Add(254);h.Add((byte)(data.Length>>8));h.Add((byte)data.Length);} byte[] mask={1,2,3,4};h.AddRange(mask); for(int i=0;i<data.Length;i++)h.Add((byte)(data[i]^mask[i%4])); byte[] b=h.ToArray();stream.Write(b,0,b.Length);
+        }
+        public void Send(object v) {Frame(1,Encoding.UTF8.GetBytes(JsonLite.Write(v,false)));}
+        byte[] Read(int n) {var b=new byte[n];int p=0;while(p<n){int k=stream.Read(b,p,n-p);if(k==0)throw new EndOfStreamException();p+=k;}return b;}
+        public byte[] FrameRead(out int op) {byte[] h=Read(2);op=h[0]&15;int n=h[1]&127;if(n==126){var x=Read(2);n=x[0]*256+x[1];}return Read(n);}
+        public List<object> Receive() {int op;var data=FrameRead(out op);if(op!=1)throw new Exception("expected text");return (List<object>)JsonLite.Parse(Encoding.UTF8.GetString(data));}
+        public void Garbage() { byte[] b={0x81,0};stream.Write(b,0,b.Length); Check(stream.ReadByte()==-1,"garbage closes client"); }
+        public void Dispose(){client.Close();}
+    }
+    static JObj Push(Peer p,string text) {var a=p.Receive();Check(Convert.ToInt32(a[0])==0 && (string)a[2]=="global","push frame");var item=(JObj)((List<object>)a[3])[0];Check((string)item["text"]==text,"push text");return item;}
+    static void Join(Peer p) {p.Send(A(0,1,"join",A("global",O("history",true,"limit",100))));var a=p.Receive();Check(a[3] is List<object>,"join array");}
+    static int Main(string[] args)
+    {
+        try {
+            int sent=0;TftfSocialNet.LocalSent += (room,item) => { if(room=="global")sent++; };
+            TftfSocialNet.Start(args[0]);Check(TftfSocialNet.Running,"start");
+            using(var a=new Peer()) using(var b=new Peer()) {
+                Join(a);Join(b);
+                a.Send(A(0,2,"send",A("global","hello",O("uid","1000000000001","name","Tester","ctrt",new JObj()),new JObj())));
+                var reply=a.Receive();Check(Convert.ToInt32(reply[0])==1 && reply[2]==null,"send reply");
+                var item=Push(a,"hello");Push(b,"hello");Check((string)item["uid"]=="1000000000001" && (string)item["name"]=="Tester","sender attributes");
+                a.Send(A(0,3,"history",A("global",O("limit",100))));Check(((List<object>)a.Receive()[3]).Count==1,"history");
+                long now=(long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds;
+                var remote=O("id","9999999999999-remote","uid","remote","name","Remote","text","delivered","attributes",new JObj(),"ts",now,"channel","global","lang","en","locale","en");
+                Check(TftfSocialNet.Deliver("global",remote),"deliver");Push(a,"delivered");Push(b,"delivered");Check(!TftfSocialNet.Deliver("global",remote),"deduplicate");Check(sent==1,"local event");
+                a.Frame(9,Encoding.UTF8.GetBytes("ping"));int op;Check(Encoding.UTF8.GetString(a.FrameRead(out op))=="ping" && op==10,"ping pong");
+                b.Garbage();a.Send(A(0,4,"join",A("global",new JObj())));Check(a.Receive()[3] is List<object>,"other client survives");
+            }
+            TftfSocialNet.Stop();TftfSocialNet.Start(args[0]);using(var p=new Peer()) {p.Send(A(0,1,"join",A("global",new JObj())));var items=(List<object>)p.Receive()[3];Check(items.Count==2 && (string)((JObj)items[0])["text"]=="delivered" && (string)((JObj)items[1])["text"]=="hello","persistence newest first");}
+            TftfSocialNet.Stop();return 0;
+        } catch(Exception e) {Console.Error.WriteLine(e);TftfSocialNet.Stop();return 1;}
+    }
+}
