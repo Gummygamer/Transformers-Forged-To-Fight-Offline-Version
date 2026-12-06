@@ -281,6 +281,7 @@ function retry_tests(): integer
   set failed = failed + report("lost retry", test_lost_retry())
   set failed = failed + report("stale pending", test_stale_pending())
   set failed = failed + report("dialogue", test_dialogue())
+  set failed = failed + report("local points", test_local_points())
   failed + shared_tests()
 end
 
@@ -358,6 +359,16 @@ function shared_users(): Json
   jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(resync, "quests"), "ave-normal-0"), "progression"), "users")
 end
 
+function test_local_points(): boolean
+  intent: check local points before and after a won fight
+  start_joined()
+  let initial: integer = social.number(jsonout.obj_get(shared_users(), gamedata.local_uid()), "points", -1)
+  let move: Json = response_result("/quests/quest-movedir/ave-normal-0/1/0", "")
+  let fight: text = fakeserver.dynamic("/matches/resolve-match/quests_fight", "\{\"qid\":\"ave-normal-0\",\"result\":\"WON\"\}")
+  let points: integer = social.number(jsonout.obj_get(shared_users(), gamedata.local_uid()), "points", -1)
+  initial == 0 and points == 100
+end
+
 function shared_score(): Json
   intent: fetch the operation group summary
   let refresh: Json = response_result("/autorefresh/ave/refresh", "")
@@ -417,7 +428,7 @@ function main(): nothing
   set failed = failed + retry_tests()
   set failed = failed + report("history", test_history())
   set failed = failed + report("quit and restart", test_quit_restart())
-  print(to_text(22 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(23 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 

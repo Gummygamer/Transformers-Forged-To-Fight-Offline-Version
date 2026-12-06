@@ -2960,6 +2960,9 @@ function ave_add_users(prog: Json, state: Json): Json
   let tag: text = social.field_text(social.document(alliance, ave_state_aid(state)), "tag")
   let lead: text = unwrap_or(get(ave.team(state), 0), "")
   mutable users: Json = jsonout.obj_get(prog, "users")
+  if jsonout.obj_has(users, gamedata.local_uid()) then
+    set users = jsonout.obj_set(users, gamedata.local_uid(), jsonout.obj_set(jsonout.obj_get(users, gamedata.local_uid()), "points", jsonout.json_int(ave_points(state))))
+  end
   for peer in ave_visible(state, alliance) do
     set users = jsonout.obj_set(users, social.field_text(peer, "uid"), ave_peer_user(peer, tag, lead))
   end
