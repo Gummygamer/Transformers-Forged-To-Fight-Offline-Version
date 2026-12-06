@@ -288,6 +288,23 @@ function roster_part_3(): a list of RosterEntry
   [RosterEntry { bid: "necrotronus_gs_kabam", faction: "decepticon", klass: "warr", star: 4 }, RosterEntry { bid: "nemesisprime_gs_voyager2015", faction: "decepticon", klass: "tact", star: 4 }, RosterEntry { bid: "ramjet_gs_deluxe2008", faction: "decepticon", klass: "demo", star: 2 }, RosterEntry { bid: "scorponok_bw_kabam", faction: "decepticon", klass: "warr", star: 3 }, RosterEntry { bid: "shockwave_gs", faction: "decepticon", klass: "tech", star: 4 }, RosterEntry { bid: "skywarp_gs_leader2015", faction: "decepticon", klass: "tech", star: 4 }, RosterEntry { bid: "slipstream_gs", faction: "decepticon", klass: "scou", star: 3 }, RosterEntry { bid: "soundblaster_gs_mp13b", faction: "decepticon", klass: "tact", star: 4 }, RosterEntry { bid: "soundwave_gs", faction: "decepticon", klass: "tech", star: 4 }, RosterEntry { bid: "thundercracker_gs_leader2015", faction: "decepticon", klass: "braw", star: 4 }, RosterEntry { bid: "tantrum_gs_kabam", faction: "decepticon", klass: "braw", star: 2 }, RosterEntry { bid: "waspinator_gs_deluxe", faction: "decepticon", klass: "demo", star: 2 }, RosterEntry { bid: "sharkticon_gs_kabam", faction: "decepticon", klass: "scou", star: 1 }, RosterEntry { bid: "sharkticon_gs_brawler", faction: "decepticon", klass: "braw", star: 1 }, RosterEntry { bid: "sharkticon_gs_demolition", faction: "decepticon", klass: "demo", star: 1 }, RosterEntry { bid: "sharkticon_gs_scout", faction: "decepticon", klass: "scou", star: 1 }, RosterEntry { bid: "sharkticon_gs_tactician", faction: "decepticon", klass: "tact", star: 1 }, RosterEntry { bid: "sharkticon_gs_tech", faction: "decepticon", klass: "tech", star: 1 }, RosterEntry { bid: "sharkticon_gs_warrior", faction: "decepticon", klass: "warr", star: 1 }]
 end
 
+-- Bots only the Netflix 3.0.1 release carries (the launcher installs their models from it). They start locked and are
+-- unlocked by a Bot Crystal (gacha.lbl). Class and rarity are authored here like every other bot; health and attack
+-- follow from them through star_hp/star_atk and the class multipliers.
+function roster_netflix(): a list of RosterEntry
+  intent: return the bots of the Netflix release
+  [RosterEntry { bid: "chromia_gs_kabam", faction: "autobot", klass: "scou", star: 4 }, RosterEntry { bid: "deadend_gs_deluxe2015", faction: "decepticon", klass: "warr", star: 4 }]
+end
+
+public function crystal_bots(): a list of text
+  intent: the bots a player only owns once a Bot Crystal unlocks them
+  mutable bids: a list of text = []
+  for entry in roster_netflix() do
+    set bids = append(bids, entry.bid)
+  end
+  bids
+end
+
 public function roster(): a list of RosterEntry
   intent: build
   mutable result: a list of RosterEntry = []
@@ -300,14 +317,18 @@ public function roster(): a list of RosterEntry
   for entry in roster_part_3() do
     set result = append(result, entry)
   end
+  for entry in roster_netflix() do
+    set result = append(result, entry)
+  end
   result
 end
 
 public function owned(): a list of text
-  intent: build
+  intent: the bots the player owns, every roster bot except the crystal bots not unlocked yet
+  let locked: a list of text = locked_bots()
   mutable result: a list of text = []
   for entry in roster() do
-    set result = append(result, entry.bid)
+    if not contains(locked, entry.bid) then set result = append(result, entry.bid) end
   end
   result
 end
@@ -513,6 +534,7 @@ end
 
 public function display_name(bid: text): text
   intent: build
+  if bid == "deadend_gs_deluxe2015" then return "Dead End" end
   let parts: a list of text = split(bid, "_")
   mutable token: text = unwrap_or(get(parts, 0), "")
   if token == "fte" and length(parts) > 1 then
@@ -873,9 +895,10 @@ public function build_hero_base(bid: text, rank: integer): Json
 end
 
 public function build_heroes(): Json
-  intent: build
+  intent: the hero base of every roster bot, locked crystal bots too so an unlock needs no new login data
   mutable output: a list of Pair = []
-  for bid in owned() do
+  for entry in roster() do
+    let bid: text = entry.bid
     mutable ranks: a list of Pair = []
     for rank in range(1, hero_max_rank() + 1) do
       set ranks = append(ranks, jsonout.json_pair(to_text(rank), build_hero_base(bid, rank)))
@@ -3313,6 +3336,52 @@ function progress_file(): text
   intent: the file holding each improved bot as bid, rank, level and experience, in the fake server state folder
   let override: text = unwrap_or(env_get("TFTF_LOG_DIR"), "")
   path_join(if override != "" then override else path_join(server_paths.entry_directory("Server/fakeserver.lbl"), "logs") end, ".fakeserver-heroes")
+end
+
+function state_folder(): text
+  intent: the fake server state folder
+  let override: text = unwrap_or(env_get("TFTF_LOG_DIR"), "")
+  if override != "" then override else path_join(server_paths.entry_directory("Server/fakeserver.lbl"), "logs") end
+end
+
+function unlocks_file(): text
+  intent: the file listing the unlocked crystal bots, one bid per line
+  path_join(state_folder(), ".fakeserver-unlocked")
+end
+
+public function unlocked_bots(): a list of text
+  intent: the crystal bots unlocked so far
+  mutable bids: a list of text = []
+  if file_exists(unlocks_file()) then
+    for line in split(read_file(unlocks_file()), "\n") do
+      if trim(line) != "" then set bids = append(bids, trim(line)) end
+    end
+  end
+  bids
+end
+
+public function locked_bots(): a list of text
+  intent: the crystal bots still locked
+  let unlocked: a list of text = unlocked_bots()
+  mutable bids: a list of text = []
+  for bid in crystal_bots() do
+    if not contains(unlocked, bid) then set bids = append(bids, bid) end
+  end
+  bids
+end
+
+public function unlock_bot(bid: text): nothing
+  intent: record a crystal bot as unlocked
+  if contains(locked_bots(), bid) then
+    create_dir(state_folder())
+    write_file(unlocks_file(), join(append(unlocked_bots(), bid), "\n") ++ "\n")
+  end
+end
+
+public function reset_unlocks(): nothing
+  intent: lock every crystal bot again
+  create_dir(state_folder())
+  write_file(unlocks_file(), "")
 end
 
 public function saved_progress(bid: text): a list of integer

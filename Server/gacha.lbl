@@ -8,8 +8,10 @@ use server_paths
 -- /gacha/claimfree when its free time has passed. The crystal screen opens owned tokens with /gacha/pick.
 -- The client only learns new token counts and free times through GachaManager async messages ("token", "free")
 -- or the next gacha refresh, so both mutations push those messages. Item prizes reach the inventory through the
--- BCGManager redeem-ebp async that fight drops use. Every bot is already owned, so a bot prize is a duplicate:
--- it is shown as "skl" and pays one Spark of its class.
+-- BCGManager redeem-ebp async that fight drops use. The crystal bots (gamedata.crystal_bots: Chromia and Dead End,
+-- from the Netflix release) start locked: while one is left, a Bot Crystal roll under locked_bot_chance() unlocks one,
+-- shown as "hero" and added to the client with a BCGManager heroes-updated async. Any other bot prize is a duplicate
+-- of an owned bot: it is shown as "skl" and pays one Spark of its class.
 
 record CrystalBox
   token: text
@@ -21,7 +23,7 @@ end
 
 function boxes(): a list of CrystalBox
   intent: the three free crystals, one for each base crystal building
-  [CrystalBox { token: "free_4hour", label: "Ore-13 Crystal", desc: "Holds Ore-13 to level up your bots. A free one forms every 4 hours.", period: 14400, prizes: "ore" }, CrystalBox { token: "free_24hour", label: "Bot Crystal", desc: "Holds a random bot. Duplicates give a Spark of their class. A free one forms every day.", period: 86400, prizes: "bot" }, CrystalBox { token: "free_holiday_crystal", label: "Spark Crystal", desc: "Holds class Sparks to rank up your bots. A free one forms every 12 hours.", period: 43200, prizes: "spark" }]
+  [CrystalBox { token: "free_4hour", label: "Ore-13 Crystal", desc: "Holds Ore-13 to level up your bots. A free one forms every 4 hours.", period: 14400, prizes: "ore" }, CrystalBox { token: "free_24hour", label: "Bot Crystal", desc: "Holds a random bot, and the only way to get Chromia and Dead End. Duplicates give a Spark of their class. A free one forms every day.", period: 86400, prizes: "bot" }, CrystalBox { token: "free_holiday_crystal", label: "Spark Crystal", desc: "Holds class Sparks to rank up your bots. A free one forms every 12 hours.", period: 43200, prizes: "spark" }]
 end
 
 function group_name(): text
@@ -166,13 +168,32 @@ function prize(kind: text, data: text, quantity: integer): Json
   jsonout.json_obj([pair_text("t", kind), pair_text("n", data), pair_int("q", quantity)])
 end
 
-function prize_bots(): a list of text
-  intent: the bots a Bot Crystal can hold, the roster without tutorial and Sharkticon bots
+function duplicate_bots(): a list of text
+  intent: the owned bots a Bot Crystal can repeat, the owned roster without tutorial and Sharkticon bots
   mutable bots: a list of text = []
   for bid in gamedata.owned() do
     if not starts_with(bid, "fte_") and not starts_with(bid, "sharkticon_") then set bots = append(bots, bid) end
   end
   bots
+end
+
+function prize_bots(): a list of text
+  intent: every bot a Bot Crystal can hold, the locked crystal bots first
+  concat(gamedata.locked_bots(), duplicate_bots())
+end
+
+public function locked_bot_chance(): integer
+  intent: the rolls out of 100 that unlock a locked crystal bot while one is left
+  20
+end
+
+public function bot_pick(roll: integer): text
+  intent: the bot a roll from 0 to 99 holds, a locked crystal bot for a low roll while one is left, otherwise an owned bot
+  let locked: a list of text = gamedata.locked_bots()
+  let bots: a list of text = duplicate_bots()
+  mutable bid: text = unwrap_or(get(bots, roll % max(1, length(bots))), "optimusprime_cin_tf")
+  if roll < locked_bot_chance() and length(locked) > 0 then set bid = unwrap_or(get(locked, roll % length(locked)), bid) end
+  bid
 end
 
 function class_word(index: integer): text
@@ -194,9 +215,9 @@ public function spark_prize(roll: integer): Json
 end
 
 public function bot_prize(roll: integer): Json
-  intent: the duplicate bot prize for a roll
-  let bots: a list of text = prize_bots()
-  prize("skl", unwrap_or(get(bots, roll % max(1, length(bots))), "optimusprime_cin_tf"), 1)
+  intent: the bot prize for a roll, a new bot while it is locked and a duplicate otherwise
+  let bid: text = bot_pick(roll)
+  prize(if contains(gamedata.locked_bots(), bid) then "hero" else "skl" end, bid, 1)
 end
 
 public function prize_items(kind: text, roll: integer): a list of text
@@ -204,6 +225,7 @@ public function prize_items(kind: text, roll: integer): a list of text
   let item: Json = if kind == "bot" then bot_prize(roll) else if kind == "spark" then spark_prize(roll) else ore_prize(roll) end
   let data: text = jsonout.as_text(jsonout.obj_get(item, "n"))
   let quantity: integer = jsonout.as_int(jsonout.obj_get(item, "q"))
+  if kind == "bot" and contains(gamedata.locked_bots(), data) then return [] end
   if kind == "bot" then return [gamedata.spark_id(gamedata.evo_class_name(gamedata.bot_klass(data)), 1)] end
   mutable items: a list of text = []
   for each in range(0, quantity) do
@@ -241,7 +263,7 @@ end
 
 function featured_prize(kind: text): Json
   intent: the one featured prize of a crystal, the card waits for every featured prize to load and the reveal spinner needs the featured list
-  if kind == "bot" then prize("hero", "optimusprime_cin_tf", 1) else if kind == "spark" then spark_prize(0) else ore_prize(0) end
+  if kind == "bot" then prize("hero", unwrap_or(get(gamedata.locked_bots(), 0), "optimusprime_cin_tf"), 1) else if kind == "spark" then spark_prize(0) else ore_prize(0) end
 end
 
 function spend_info(cost: integer): Json
@@ -364,14 +386,30 @@ public function pick_with(req: Json, rolls: a list of integer): text
   let kind: text = box_prizes(token)
   mutable shown: a list of Json = []
   mutable gained: a list of text = []
+  mutable unlocked: a list of text = []
   for index in range(0, spins) do
     let roll: integer = unwrap_or(get(rolls, index), 0)
     set shown = append(shown, prize_for(kind, roll))
     set gained = concat(gained, prize_items(kind, roll))
+    if kind == "bot" and contains(gamedata.locked_bots(), bot_pick(roll)) then
+      set unlocked = append(unlocked, bot_pick(roll))
+      gamedata.unlock_bot(bot_pick(roll))
+    end
   end
   set_token_count(token, token_count(token) - spins)
   let result: Json = jsonout.json_obj([jsonout.json_pair("items", jsonout.json_list(shown)), pair_int("spins", spins), pair_int("softToPay", 0), pair_int("xpToGive", 0)])
-  reply(result, concat([token_async(token)], upgrades.grant_items(gained)))
+  reply(result, concat(concat([token_async(token)], new_heroes_async(unlocked)), upgrades.grant_items(gained)))
+end
+
+function new_heroes_async(bids: a list of text): a list of Json
+  intent: the BCGManager heroes-updated message that adds newly unlocked bots to the client, none when nothing was unlocked
+  if length(bids) == 0 then return [] end
+  mutable heroes: a list of Json = []
+  for bid in bids do
+    set heroes = append(heroes, upgrades.hero_entry(bid))
+  end
+  let result: Json = jsonout.json_obj([jsonout.json_pair("updates", jsonout.json_obj([jsonout.json_pair("heroes", jsonout.json_list(heroes))])), jsonout.json_pair("deletes", jsonout.json_obj([]))])
+  [jsonout.json_obj([pair_text("component", "BCGManager"), pair_text("channel", ""), pair_text("message", "heroes-updated"), jsonout.json_pair("payload", jsonout.json_obj([jsonout.json_pair("result", result)]))])]
 end
 
 public function pick(req: Json): text

@@ -2,6 +2,7 @@ use gacha
 use upgrades
 use fakeserver
 use jsonout
+use gamedata
 
 function check(name: text, ok: boolean): integer
   intent: print the test result
@@ -91,13 +92,37 @@ function test_pick_bot(): integer
   intent: a Bot Crystal shows a duplicate bot and pays a Spark of its class
   gacha.reset_gacha()
   upgrades.reset_upgrades()
+  gamedata.reset_unlocks()
   gacha.set_token_count("free_24hour", 1)
-  let item: Json = gacha.bot_prize(3)
-  let spark: text = unwrap_or(get(gacha.prize_items("bot", 3), 0), "")
+  let item: Json = gacha.bot_prize(53)
+  let spark: text = unwrap_or(get(gacha.prize_items("bot", 53), 0), "")
   let before: integer = upgrades.evo_count(spark)
-  let reply: text = gacha.pick_with(req("free_24hour", 1), [3])
+  let reply: text = gacha.pick_with(req("free_24hour", 1), [53])
   let shown: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(result(reply), "items")), 0), jsonout.json_obj([]))
   check("bot prize is a duplicate", jsonout.as_text(jsonout.obj_get(shown, "t")) == "skl" and jsonout.obj_get(shown, "n") == jsonout.obj_get(item, "n")) + check("spark paid", starts_with(spark, "spark_") and upgrades.evo_count(spark) == before + 1)
+end
+
+function first_prize(reply: text): Json
+  intent: the first prize a pick reply shows
+  unwrap_or(get(jsonout.list_items(jsonout.obj_get(result(reply), "items")), 0), jsonout.json_obj([]))
+end
+
+function test_crystal_bots_locked(): integer
+  intent: the crystal bots start locked and not owned, but their blueprints are sent
+  gamedata.reset_unlocks()
+  check("crystal bots start locked", gamedata.locked_bots() == ["chromia_gs_kabam", "deadend_gs_deluxe2015"]) + check("locked bot not owned", not contains(gamedata.owned(), "chromia_gs_kabam")) + check("locked bot has a blueprint", jsonout.obj_has(gamedata.build_blueprints(), "deadend_gs_deluxe2015")) + check("Dead End display name", gamedata.display_name("deadend_gs_deluxe2015") == "Dead End")
+end
+
+function test_unlock_crystal_bots(): integer
+  intent: a low Bot Crystal roll unlocks a crystal bot as a new hero, and once both are unlocked every roll is a duplicate
+  gacha.reset_gacha()
+  upgrades.reset_upgrades()
+  gamedata.reset_unlocks()
+  gacha.set_token_count("free_24hour", 2)
+  let reply: text = gacha.pick_with(req("free_24hour", 1), [0])
+  let shown: Json = first_prize(reply)
+  let second: Json = first_prize(gacha.pick_with(req("free_24hour", 1), [0]))
+  check("low roll unlocks Chromia as a new hero", jsonout.as_text(jsonout.obj_get(shown, "t")) == "hero" and jsonout.as_text(jsonout.obj_get(shown, "n")) == "chromia_gs_kabam" and contains(gamedata.owned(), "chromia_gs_kabam")) + check("unlock pushes the new hero", async_messages(reply) == ["GachaManager.token", "BCGManager.heroes-updated", "BCGManager.redeem-ebp"]) + check("next low roll unlocks Dead End", jsonout.as_text(jsonout.obj_get(second, "n")) == "deadend_gs_deluxe2015" and length(gamedata.locked_bots()) == 0) + check("with none locked a low roll is a duplicate", jsonout.as_text(jsonout.obj_get(gacha.bot_prize(0), "t")) == "skl")
 end
 
 function test_pick_routes(): integer
@@ -111,8 +136,9 @@ end
 
 function main(): nothing
   intent: run the crystal tests
-  let failures: integer = test_refresh_group() + test_refresh_data() + test_group_refresh_route() + test_claim_free() + test_pick_ore() + test_pick_bot() + test_pick_routes()
-  print(to_text(22 - failures) ++ " passed, " ++ to_text(failures) ++ " failed")
+  let failures: integer = test_refresh_group() + test_refresh_data() + test_group_refresh_route() + test_claim_free() + test_pick_ore() + test_pick_bot() + test_crystal_bots_locked() + test_unlock_crystal_bots() + test_pick_routes()
+  gamedata.reset_unlocks()
+  print(to_text(30 - failures) ++ " passed, " ++ to_text(failures) ++ " failed")
   if failures > 0 then exit_process(1) end
 end
 main()
