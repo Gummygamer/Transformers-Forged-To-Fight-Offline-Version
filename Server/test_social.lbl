@@ -195,6 +195,38 @@ function foreign_doc(ver: integer, confirmed: boolean): Json
   jsonout.obj_set(jsonout.obj_set(doc, "ver", jsonout.json_int(ver)), "members", jsonout.json_list(roster))
 end
 
+function rank_values(config: Json): boolean
+  intent: check client rank ordering in an alliance config
+  let ranks: Json = jsonout.obj_get(config, "ranks")
+  social.number(jsonout.obj_get(ranks, "leader"), "value", 0) == 3 and social.number(jsonout.obj_get(ranks, "officer"), "value", 0) == 2 and social.number(jsonout.obj_get(ranks, "member"), "value", 0) == 1
+end
+
+function account_ranks(): boolean
+  intent: check both account rank configurations
+  let account: Json = result("/account/data")
+  let alliance: Json = jsonout.obj_get(account, "alliance")
+  rank_values(jsonout.obj_get(account, "config")) and rank_values(jsonout.obj_get(alliance, "config"))
+end
+
+function recommended_members(): boolean
+  intent: verify a known recommended alliance includes its roster
+  let synced: Json = sync_state([foreign_doc(1, false)], [], [])
+  for entry in jsonout.list_items(jsonout.obj_get(result("/alliances/find-recommended"), "alliances")) do
+    if social.id_field(entry, "uid") == foreign_aid() then return length(jsonout.list_items(jsonout.obj_get(entry, "members"))) > 0 end
+  end
+  false
+end
+
+function bulk_test(): boolean
+  intent: verify local and mesh member profile lookup in order
+  let body: Json = jsonout.parse_json("\{\"api\":1,\"uids\":[1000000000001,\"7000000000002\"]\}")
+  let users: a list of Json = jsonout.list_items(jsonout.obj_get(send("/userprofile/bulk", body), "users"))
+  let local: Json = unwrap_or(get(users, 0), jsonout.json_obj([]))
+  let foreign: Json = unwrap_or(get(users, 1), jsonout.json_obj([]))
+  let member: Json = member_at(foreign_doc(1, false), 0)
+  length(users) == 2 and social.field_text(local, "uid") == "1000000000001" and social.field_text(foreign, "uid") == social.field_text(member, "uid") and social.field_text(foreign, "name") == social.field_text(member, "name") and social.field_text(foreign, "aid") == foreign_aid()
+end
+
 function join_test(): boolean
   intent: verify foreign discovery, optimistic membership and one time outbox delivery
   let aid: text = foreign_aid()
@@ -297,14 +329,17 @@ function main(): nothing
   create_dir(fakeserver.log_dir())
   mutable failed: integer = existing_tests()
   set failed = failed + report("offline account, alliance and chat routes", default_offline())
+  set failed = failed + report("account rank values", account_ranks())
   set failed = failed + report("offline alliance operation begins", ave_smoke())
   set failed = failed + report("creation gates, local leader and mesh chat", create_test())
   set failed = failed + report("alliance discovery and query filtering", find_test())
   set failed = failed + report("sole leader leaves and dissolves alliance", leave_test())
+  set failed = failed + report("recommended mesh alliance has members", recommended_members())
+  set failed = failed + report("bulk local and mesh profiles", bulk_test())
   set failed = failed + report("foreign join is optimistic and drains once", join_test())
   set failed = failed + report("newer foreign record revokes membership", revoked_test())
   set failed = failed + report("leader sync, ranks and kick update versions", leader_test())
-  print(to_text(13 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(16 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 main()

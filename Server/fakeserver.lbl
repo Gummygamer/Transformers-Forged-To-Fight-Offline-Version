@@ -3362,9 +3362,48 @@ function user_profile_response(path: text, btxt: text): text
   raid_foreign_profile(uid, user_profile_values(uid, session.name, account_level(), now, session.uid, session.name), session)
 end
 
+function bulk_mesh_profile(uid: text, session: Session, state: Json): text
+  intent: find a known mesh member and build its profile
+  for doc in social.known(state) do
+    let member: Json = social.member(doc, uid)
+    if social.field_text(member, "uid") != "" then
+      let source: text = user_profile_values(uid, social.field_text(member, "name"), 2, floor(current_time_ms() / 1000), session.uid, session.name)
+      let profile: Json = jsonout.obj_get(jsonout.parse_json(source), "result")
+      return compact_envelope(jsonout.obj_set(profile, "aid", jsonout.json_text(social.field_text(doc, "aid"))))
+    end
+  end
+  ""
+end
+
+function bulk_profile(uid: text, path: text, session: Session, state: Json): Json
+  intent: choose the local mesh or fallback profile for one requested user
+  let body: Json = jsonout.json_obj([pair_text("uid", uid)])
+  if uid == session.uid then return jsonout.obj_get(jsonout.parse_json(user_profile_response(path, jsonout.encode_compact(body))), "result") end
+  let mesh: text = bulk_mesh_profile(uid, session, state)
+  let response: text = if mesh != "" then mesh else user_profile_response(path, jsonout.encode_compact(body)) end
+  jsonout.obj_get(jsonout.parse_json(response), "result")
+end
+
+function bulk_profiles(path: text, btxt: text): text
+  intent: return requested valid user profiles in order
+  let req: Json = request_object(btxt)
+  if jsonout.type_name(jsonout.obj_get(req, "uids")) != "list" then return "" end
+  let session: Session = alliance_session(path)
+  let state: Json = alliance_load()
+  mutable profiles: a list of Json = []
+  for value in jsonout.list_items(jsonout.obj_get(req, "uids")) do
+    let uid: text = social.id_field(jsonout.json_obj([jsonout.json_pair("uid", value)]), "uid")
+    if uid != "" and unwrap_or(to_integer(uid), 0) > 0 then
+      set profiles = append(profiles, bulk_profile(uid, path, session, state))
+    end
+  end
+  compact_envelope(jsonout.json_obj([jsonout.json_pair("users", jsonout.json_list(profiles))]))
+end
+
 function profile_dynamic(path: text, p: text, btxt: text): text
   intent: encode
-  if ends_with("/" ++ trim_path(p), "/userprofile") then user_profile_response(path, btxt)
+  if ends_with("/" ++ trim_path(p), "/userprofile/bulk") then bulk_profiles(path, btxt)
+  else if ends_with("/" ++ trim_path(p), "/userprofile") then user_profile_response(path, btxt)
   else if ends_with(p, "/account/data") then account_data_response(path)
   else if ends_with(p, "/gameentitlements/refresh") then compact_envelope(entitlements_json(level_for_xp(player_xp())))
   else if ends_with(p, "/account/check-name") then account_name_response(path, btxt, false)
@@ -3508,7 +3547,7 @@ function alliance_search(path: text, state: Json, req: Json, recommended: boolea
   for doc in social.known(state) do
     if length(found) < limit and alliance_discoverable(doc, req, recommended) then
       let roster: Json = social.wire_members(state, doc, session.uid, session.name)
-      set found = append(found, mesh_alliance(doc, data, roster))
+      set found = append(found, jsonout.obj_set(mesh_alliance(doc, data, roster), "members", roster))
     end
   end
   let result: Json = jsonout.json_obj([jsonout.json_pair("alliances", jsonout.json_list(found))])
