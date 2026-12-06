@@ -17,10 +17,12 @@ public static class TftfResources
     // characters/moves.assetbundle next to the converted bundle; "movedata92/<move name>" resolves against it.
     static System.Collections.Generic.Dictionary<string, TextAsset> _donorMoves;
 
+    /// <summary>Adds a donor move bundle's text assets. A later bundle only adds moves the earlier ones lack (9.2.0 first,
+    /// then the Netflix 3.0.1 bundle for its new bots).</summary>
     public static void MountDonorMoves(AssetBundle bundle)
     {
-        _donorMoves = new System.Collections.Generic.Dictionary<string, TextAsset>(StringComparer.OrdinalIgnoreCase);
-        foreach (var ta in bundle.LoadAllAssets<TextAsset>()) _donorMoves[ta.name] = ta;
+        if (_donorMoves == null) _donorMoves = new System.Collections.Generic.Dictionary<string, TextAsset>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ta in bundle.LoadAllAssets<TextAsset>()) if (!_donorMoves.ContainsKey(ta.name)) _donorMoves[ta.name] = ta;
         // The 3.1.0 'moves' bundle has the same identity: unload this one (the text assets stay) so both can load.
         bundle.Unload(false);
         Debug.Log("[TFTF] donor moves mounted: " + _donorMoves.Count);

@@ -23,6 +23,8 @@ namespace Tftf.Odr
     // Packs that only carry loose image files (hero portraits, dialogue art, item icons...): stored in the WAD as raw entries and listed
     // in the manifest's "raw" array, which is where the game's ODRManager looks them up by relative path.
     static readonly string[] RawPacks = { "portraits_odr", "dialogue_odr", "upgradeitems_odr", "redeemers_odr", "gacha_odr", "questboard_odr", "fightlanding_odr", "chests_odr", "cutscenes_odr", "misc_odr", "masks_odr", "ave_odr", "hc_odr", "raidbuttonbanner_odr" };
+    // Bots that only the Netflix 3.0.1 release carries; their packs come from that release (see SplitApkSet).
+    public static readonly string[] NetflixPacks = { "chromia_gs_kabam_odr", "deadend_gs_deluxe2015_odr" };
     static readonly string[] BaseApkBundles = { "character_audio", "character_fx", "characters", "moves", "quest" };
 
         static readonly string[] BundleKeyOrder = { "hash", "mount", "deterministic", "file", "ts", "manifest", "directory",
@@ -33,13 +35,14 @@ namespace Tftf.Odr
         /// <summary>Builds toc.wad, toc.zip and manifest.json in outDir from the 9.2.0 APK. bundleTransform, when set,
         /// rewrites every bundle before it is stored (the Windows player restamps the build target).</summary>
         public static void Build(string donorApk, string outDir, string cdn, string cl, Action<string> log, bool writeZip = true,
-            Func<byte[], byte[]> bundleTransform = null)
+            Func<byte[], byte[]> bundleTransform = null, SplitApkSet netflix = null)
         {
             var packs = new List<string>(BasePacks);
             packs.AddRange(CharacterPacks.Where(c => !packs.Contains(c)));
             var requests = new List<string>(RequestedPaths);
             packs.AddRange(TimeOfDayPacks);
             packs.AddRange(GachaPacks);
+            if (netflix != null) packs.AddRange(NetflixPacks);
             for (int i = 0; i < 6; i++)
                 foreach (var m in new[] { "forward", "deferred" })
                     requests.Add("primordial_merged/primordial_timeofday_" + i + "_" + m);
@@ -58,8 +61,11 @@ namespace Tftf.Odr
                 var bundleFile = new Dictionary<string, string>();
                 foreach (var pack in packs)
                 {
-                    ZipArchiveEntry te;
-                    if (!byExact.TryGetValue("assets/" + pack + "/toc.txt", out te)) throw new Exception("donor has no toc for " + pack);
+                    bool fromNetflix = netflix != null && NetflixPacks.Contains(pack);
+                    ZipArchiveEntry te = null;
+                    if (fromNetflix) te = netflix.Find("assets/" + pack + "/toc.txt");
+                    else byExact.TryGetValue("assets/" + pack + "/toc.txt", out te);
+                    if (te == null) throw new Exception((fromNetflix ? "Netflix release" : "donor") + " has no toc for " + pack);
                     JObj raw;
                     using (var r = new StreamReader(te.Open(), Encoding.UTF8)) raw = (JObj)JsonLite.Parse(r.ReadToEnd());
                     var toc = new JObj();
@@ -70,7 +76,14 @@ namespace Tftf.Odr
                         var rec = Rewrite((JObj)kv.Value);
                         string file = (string)rec["file"];
                         ZipArchiveEntry src;
-                        if (!byExact.TryGetValue("assets/assetpack/" + file, out src))
+                        if (fromNetflix)
+                        {
+                            src = netflix.Find("assets/assetpack/" + file);
+                            if (src == null) throw new Exception("Netflix release bundle missing: " + file);
+                            file = src.FullName.Substring("assets/assetpack/".Length);
+                            rec["file"] = file;
+                        }
+                        else if (!byExact.TryGetValue("assets/assetpack/" + file, out src))
                         {
                             if (!byLower.TryGetValue(("assets/assetpack/" + file).ToLowerInvariant(), out src))
                                 throw new Exception("donor bundle missing: " + file);
@@ -125,10 +138,15 @@ namespace Tftf.Odr
                         }
                         log("wad " + pack);
                     }
+                    var storedRaw = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var rawSource in netflix == null ? new[] { false } : new[] { false, true })
                     foreach (var rawPack in RawPacks)
                     {
-                        ZipArchiveEntry rte;
-                        if (!byExact.TryGetValue("assets/" + rawPack + "/toc.txt", out rte)) continue;
+                        // The 9.2.0 images first; the Netflix release then adds the ones 9.2.0 lacks (its new bots' portraits).
+                        ZipArchiveEntry rte = null;
+                        if (rawSource) rte = netflix.Find("assets/" + rawPack + "/toc.txt");
+                        else byExact.TryGetValue("assets/" + rawPack + "/toc.txt", out rte);
+                        if (rte == null) continue;
                         JObj rawToc;
                         using (var r = new StreamReader(rte.Open(), Encoding.UTF8)) rawToc = (JObj)JsonLite.Parse(r.ReadToEnd());
                         var files = rawToc["files"] as List<object>;
@@ -136,8 +154,12 @@ namespace Tftf.Odr
                         foreach (var fo in files)
                         {
                             string f = ((string)fo).Replace('\\', '/');
+                            if (rawSource && storedRaw.Contains(f)) continue;     // 9.2.0 keeps its case-only duplicates
                             ZipArchiveEntry src;
-                            if (!byLower.TryGetValue(("assets/assetpack/" + rawPack + "/" + f).ToLowerInvariant(), out src)) continue;
+                            if (rawSource) src = netflix.Find("assets/assetpack/" + rawPack + "/" + f);
+                            else byLower.TryGetValue(("assets/assetpack/" + rawPack + "/" + f).ToLowerInvariant(), out src);
+                            if (src == null) continue;
+                            storedRaw.Add(f);
                             var re = StoreStream(wad, f, src);
                             int index = entries.Count;
                             entries.Add(re);
@@ -148,7 +170,7 @@ namespace Tftf.Odr
                                 rawJson.Add(rec);
                             }
                         }
-                        log("raw " + rawPack);
+                        log((rawSource ? "raw netflix " : "raw ") + rawPack);
                     }
                     WriteCentralDirectory(wad, entries);
                 }

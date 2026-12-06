@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # From-scratch test of the launcher on a connected phone: wipe the app's data, install the APK, drive the first-run
-# screen with adb (it picks the two game APKs from the Downloads folder), wait for the game to boot, and write a report.
+# screen with adb (it picks the two game APKs and the Netflix 3.0.1 package from the Downloads folder), wait for the game to boot, and write a report.
 #
 # usage: phone_firstrun_test.sh LAUNCHER.apk [OUT_DIR]
 # env:   ADB_DEVICE   serial (optional)         WAIT_SECONDS   boot wait after the install button (default 100)
 #        SWAP=1       wrong-file test: put the APKs in the wrong slots and only take the launcher screenshot
 #        APK310_NAME  file name of the 3.1.0 APK in Downloads (default tftf-3.1.0.apk)
 #        APK92_NAME   file name of the 9.2.0 APK in Downloads (default tftf-9.2.0.apk)
-# The two game APKs must already be in /sdcard/Download (adb push them once). AUTOPICK=1 (default) uses the launcher's
+#        NETFLIX_NAME file name of the Netflix 3.0.1 package in Downloads (default tftf-netflix-3.0.1.xapk)
+# The three game files must already be in /sdcard/Download (adb push them once). AUTOPICK=1 (default) uses the launcher's
 # test hook; AUTOPICK=0 drives the system file picker with uiautomator instead (fragile, depends on the picker's layout). It uses the phone: do not touch it
 # while this runs. Output: OUT_DIR/report.txt, first_run.png (launcher screen), result.png (after the wait).
 set -uo pipefail          # no -e: a grep without matches must not abort the report
@@ -26,9 +27,11 @@ if [ "${AUTOPICK:-1}" = 1 ]; then
   "${ADB[@]}" shell mkdir -p $FILES/tftf
   "${ADB[@]}" shell cp "/sdcard/Download/${APK310_NAME:-tftf-3.1.0.apk}" "$FILES/a310.apk"
   "${ADB[@]}" shell cp "/sdcard/Download/${APK92_NAME:-tftf-9.2.0.apk}" "$FILES/a92.apk"
+  "${ADB[@]}" shell cp "/sdcard/Download/${NETFLIX_NAME:-tftf-netflix-3.0.1.xapk}" "$FILES/netflix301.xapk"
   FIRST=a310.apk; SECOND=a92.apk
   if [ "${SWAP:-0}" = 1 ]; then FIRST=a92.apk; SECOND=a310.apk; fi      # wrong-file test: the two APKs in the wrong slots
-  printf '%s\n%s\n' "/storage/emulated/0/Android/data/$PKG/files/$FIRST" "/storage/emulated/0/Android/data/$PKG/files/$SECOND" > "${TMPDIR:-/tmp}/autopick.txt"
+  printf '%s\n%s\n%s\n' "/storage/emulated/0/Android/data/$PKG/files/$FIRST" "/storage/emulated/0/Android/data/$PKG/files/$SECOND" \
+    "/storage/emulated/0/Android/data/$PKG/files/netflix301.xapk" > "${TMPDIR:-/tmp}/autopick.txt"
   "${ADB[@]}" push "${TMPDIR:-/tmp}/autopick.txt" $FILES/tftf/autopick.txt >/dev/null
 fi
 "${ADB[@]}" logcat -c
@@ -43,7 +46,7 @@ if [ "${SWAP:-0}" = 1 ]; then
 fi
 
 if [ "${AUTOPICK:-1}" = 1 ]; then
-  "${ADB[@]}" shell input tap 1200 612        # "Install and play"
+  "${ADB[@]}" shell input tap 1200 684        # "Install and play"
 else
 python3 - <<'PY'
 import os, re, subprocess, sys, time
@@ -62,10 +65,11 @@ def pick(y, name):
     print(name, "picked" if m else "NOT FOUND")
     if m:
         a, b, c, d = map(int, m.groups()); sh("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2)); time.sleep(3)
-# The tap targets assume a 2400x1080 landscape screen (button rows at y=315, 446, 612); adjust for other screens.
-pick(315, os.environ.get("APK310_NAME", "tftf-3.1.0.apk"))
-pick(446, os.environ.get("APK92_NAME", "tftf-9.2.0.apk"))
-sh("shell", "input", "tap", "1200", "612")
+# The tap targets assume a 2400x1080 landscape screen (button rows at y=300, 420, 540, install at 684); adjust for other screens.
+pick(300, os.environ.get("APK310_NAME", "tftf-3.1.0.apk"))
+pick(420, os.environ.get("APK92_NAME", "tftf-9.2.0.apk"))
+pick(540, os.environ.get("NETFLIX_NAME", "tftf-netflix-3.0.1.xapk"))
+sh("shell", "input", "tap", "1200", "684")
 PY
 fi
 

@@ -80,11 +80,11 @@ public class Activity extends UnityPlayerActivity {
     // The choice is kept here (and in preferences) until the launcher polls it with tftfTakePicked: Android may recreate the activity,
     // or even the process, while the picker is open, and a message sent to Unity before its scene is up is lost.
     private static final int PICK_BASE = 7000;
-    private final Uri[] picked = new Uri[2];
-    private final String[] pending = new String[2];
-    private final int[] copyState = { 0, 0 };          // 0 idle, 1 copying, 2 done, 3 failed
+    private final Uri[] picked = new Uri[3];
+    private final String[] pending = new String[3];
+    private final int[] copyState = { 0, 0, 0 };        // 0 idle, 1 copying, 2 done, 3 failed
 
-    /** slot 0 = the 3.1.0 APK, slot 1 = the 9.2.0 APK. The result is fetched with tftfTakePicked(slot). */
+    /** slot 0 = the 3.1.0 APK, slot 1 = the 9.2.0 APK, slot 2 = the Netflix 3.0.1 package. The result is fetched with tftfTakePicked(slot). */
     public void tftfPickFile(int slot) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -104,7 +104,7 @@ public class Activity extends UnityPlayerActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         int slot = requestCode - PICK_BASE;
-        if (slot < 0 || slot > 1) return;
+        if (slot < 0 || slot > 2) return;
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             pending[slot] = "";
             return;

@@ -1,4 +1,5 @@
-// Newly authored. First-run screen: the user picks their own 3.1.0 and 9.2.0 APKs, then the installer prepares the
+// Newly authored. First-run screen: the user picks their own 3.1.0 and 9.2.0 APKs and the Netflix 3.0.1 release (split
+// package, e.g. .xapk), then the installer prepares the
 // game data on the phone. Shown only until installation has completed once.
 using System.Collections;
 using System.IO;
@@ -15,8 +16,9 @@ public sealed class TftfLauncher : MonoBehaviour
 #endif
     public const bool RestartAfterInstall = true;
     string _root;
-    string[] _names = { "", "" };
-    string[] _paths = { "", "" };
+    const int Slots = 3;                           // 0 = 3.1.0 APK, 1 = 9.2.0 APK, 2 = Netflix 3.0.1 release
+    string[] _names = { "", "", "" };
+    string[] _paths = { "", "", "" };
     bool _installing, _finished;
     byte[] _trees;
     Texture2D _logo;
@@ -45,7 +47,7 @@ public sealed class TftfLauncher : MonoBehaviour
         if (req.result == UnityWebRequest.Result.Success) _trees = req.downloadHandler.data;
         else _trees = ResolveTrees();
         if (_trees == null) _message = "Launcher data is missing from this build.";
-        // Test hook: tftf/autopick.txt (two lines: the 3.1.0 and the 9.2.0 APK paths, readable by the app) pre-selects the
+        // Test hook: tftf/autopick.txt (three lines: the 3.1.0 APK, the 9.2.0 APK and the Netflix 3.0.1 package paths, readable by the app) pre-selects the
         // files, so automated tests do not have to drive the system file picker.
         try
         {
@@ -53,7 +55,7 @@ public sealed class TftfLauncher : MonoBehaviour
             if (File.Exists(hook))
             {
                 var lines = File.ReadAllLines(hook);
-                for (int slot = 0; slot < 2 && slot < lines.Length; slot++)
+                for (int slot = 0; slot < Slots && slot < lines.Length; slot++)
                 {
                     string path = lines[slot].Trim();
                     if (path.Length == 0 || !File.Exists(path)) continue;
@@ -62,7 +64,7 @@ public sealed class TftfLauncher : MonoBehaviour
                     _paths[slot] = path; _names[slot] = Path.GetFileName(path);
                 }
             }
-            for (int slot = 0; slot < 2; slot++)
+            for (int slot = 0; slot < Slots; slot++)
             {
                 if (string.IsNullOrEmpty(_paths[slot]))
                 {
@@ -135,7 +137,7 @@ public sealed class TftfLauncher : MonoBehaviour
         {
             using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
             using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
-                for (int slot = 0; slot < 2; slot++)
+                for (int slot = 0; slot < Slots; slot++)
                 {
                     if (_copying[slot])
                     {
@@ -164,20 +166,20 @@ public sealed class TftfLauncher : MonoBehaviour
 
 #if UNITY_STANDALONE_WIN
     // Windows: the standard file dialog, opened through PowerShell (Windows Forms); the result is read back by Poll().
-    string[] _pickedWin = { null, null };
-    bool[] _pickingWin = { false, false };
+    string[] _pickedWin = { null, null, null };
+    bool[] _pickingWin = { false, false, false };
 
     void PickWindows(int slot)
     {
         if (_pickingWin[slot]) return;
         _pickingWin[slot] = true;
-        string title = slot == 0 ? "Select the 3.1.0 APK" : "Select the 9.2.0 APK";
+        string title = slot == 0 ? "Select the 3.1.0 APK" : slot == 1 ? "Select the 9.2.0 APK" : "Select the Netflix 3.0.1 package (.xapk)";
         var t = new System.Threading.Thread(() =>
         {
             string result = "";
             try
             {
-                string ps = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '" + title + "'; $d.Filter = 'Android packages (*.apk)|*.apk|All files (*.*)|*.*'; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName) }";
+                string ps = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '" + title + "'; $d.Filter = 'Android packages (*.apk;*.xapk;*.apks;*.apkm)|*.apk;*.xapk;*.apks;*.apkm|All files (*.*)|*.*'; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName) }";
                 var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -STA -ExecutionPolicy Bypass -Command \"" + ps + "\"")
                 { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
                 using (var proc = System.Diagnostics.Process.Start(psi)) { result = proc.StandardOutput.ReadToEnd().Trim(); proc.WaitForExit(); }
@@ -191,7 +193,7 @@ public sealed class TftfLauncher : MonoBehaviour
 
     void PollWindows()
     {
-        for (int slot = 0; slot < 2; slot++)
+        for (int slot = 0; slot < Slots; slot++)
         {
             string r = _pickedWin[slot];
             if (r == null) continue;
@@ -204,8 +206,8 @@ public sealed class TftfLauncher : MonoBehaviour
     }
 #endif
 
-    bool[] _copying = { false, false };
-    string[] _copyDest = { "", "" };
+    bool[] _copying = { false, false, false };
+    string[] _copyDest = { "", "", "" };
 
     void Accept(int slot, string path)
     {
@@ -218,7 +220,7 @@ public sealed class TftfLauncher : MonoBehaviour
         else { _names[slot] = ""; _paths[slot] = ""; _message = problem; }
     }
 
-    const long RequiredBytes = 1200L << 20;      // content package 450 MB + converted data + base files + working room
+    const long RequiredBytes = 1300L << 20;      // content package 470 MB + converted data + base files + working room
 
     static long FreeBytes()
     {
@@ -237,12 +239,13 @@ public sealed class TftfLauncher : MonoBehaviour
 #endif
     }
 
-    // What each game APK must contain; also recognises the two files picked in the wrong order.
+    // What each game file must contain; also recognises files picked in the wrong slot.
     const string Marker310 = "assets/bin/Data/globalgamemanagers";
     const string Marker92 = "assets/assetpack/characters/moves.assetbundle";
 
     static string Validate(string path, int slot)
     {
+        if (slot == 2) return ValidateNetflix(path);
         try
         {
             using (var zip = new System.IO.Compression.ZipArchive(File.OpenRead(path), System.IO.Compression.ZipArchiveMode.Read))
@@ -250,12 +253,35 @@ public sealed class TftfLauncher : MonoBehaviour
                 bool is310 = zip.GetEntry(Marker310) != null, is92 = zip.GetEntry(Marker92) != null;
                 if (slot == 0 && is310) return null;
                 if (slot == 1 && is92) return null;
+                bool isNetflix = zip.GetEntry(TftfInstaller.NetflixMarkers[1]) != null;
+                if (isNetflix) return "That file is part of the Netflix 3.0.1 release. Choose the whole package (.xapk) with the third button.";
                 if (slot == 0 && is92) return "That is the 9.2.0 APK. Choose it with the second button, and pick the 3.1.0 APK here.";
                 if (slot == 1 && is310) return "That is the 3.1.0 APK. Choose it with the first button, and pick the 9.2.0 APK here.";
                 return "That file is not the " + (slot == 0 ? "3.1.0" : "9.2.0") + " game APK.";
             }
         }
         catch (System.Exception ex) { return path.StartsWith("/proc/self/fd/") ? "unreadable" : ("That file could not be read as an APK: " + ex.Message); }
+    }
+
+    // The Netflix 3.0.1 release is a split package (.xapk/.apks/.apkm); its base APK holds the pack indexes and its
+    // default.apk the bundles, so the whole package is picked and read in place.
+    static string ValidateNetflix(string path)
+    {
+        try
+        {
+            using (var set = Tftf.Odr.SplitApkSet.Open(path, Path.Combine(Application.temporaryCachePath, "split_check")))
+            {
+                foreach (var m in TftfInstaller.NetflixMarkers)
+                    if (set.Find(m) == null)
+                    {
+                        if (set.Find(Marker310) != null) return "That is the 3.1.0 APK. Choose it with the first button, and pick the Netflix 3.0.1 package here.";
+                        if (set.Find(Marker92) != null) return "That is the 9.2.0 APK. Choose it with the second button, and pick the Netflix 3.0.1 package here.";
+                        return "That file is not the Netflix 3.0.1 release with its asset packs (pick the whole .xapk, .apks or .apkm package).";
+                    }
+                return null;
+            }
+        }
+        catch (System.Exception ex) { return path.StartsWith("/proc/self/fd/") ? "unreadable" : ("That file could not be read as a package: " + ex.Message); }
     }
 
     void Pick(int slot)
@@ -317,7 +343,7 @@ public sealed class TftfLauncher : MonoBehaviour
         float tx = x;
         if (_logo != null) { UiTexture(new Rect(x, 12, 84, 84), _logo); tx = x + 96; }
         UiLabel(new Rect(tx, 16, 560 - (tx - x), 40), "Transformers: Forged to Fight - revival launcher", false);
-        UiLabel(new Rect(tx, 58, 560 - (tx - x), 56), "Pick your own copies of the 3.1.0 and 9.2.0 game APKs. Nothing leaves your " + DeviceName + ".", true);
+        UiLabel(new Rect(tx, 58, 560 - (tx - x), 56), "Pick your own copies of the 3.1.0 and 9.2.0 game APKs and the Netflix 3.0.1 release. Nothing leaves your " + DeviceName + ".", true);
         UiLabel(new Rect(x, h - 30, 560, 24), "Launcher " + LauncherVersion + "  (game build 3.1.0-822754)", true);
         if (_installing)
         {
@@ -325,10 +351,11 @@ public sealed class TftfLauncher : MonoBehaviour
             UiBar(new Rect(x, 230, 560, 24), TftfInstaller.Progress);
             return;
         }
-        if (UiButton(new Rect(x, 130, 560, 54), _names[0].Length == 0 ? "Select the 3.1.0 APK" : "3.1.0: " + _names[0], true)) Pick(0);
-        if (UiButton(new Rect(x, 196, 560, 54), _names[1].Length == 0 ? "Select the 9.2.0 APK" : "9.2.0: " + _names[1], true)) Pick(1);
-        bool ready = _paths[0].Length > 0 && _paths[1].Length > 0 && _trees != null;
-        if (UiButton(new Rect(x, 276, 560, 60), "Install and play", ready))
+        if (UiButton(new Rect(x, 124, 560, 52), _names[0].Length == 0 ? "Select the 3.1.0 APK" : "3.1.0: " + _names[0], true)) Pick(0);
+        if (UiButton(new Rect(x, 184, 560, 52), _names[1].Length == 0 ? "Select the 9.2.0 APK" : "9.2.0: " + _names[1], true)) Pick(1);
+        if (UiButton(new Rect(x, 244, 560, 52), _names[2].Length == 0 ? "Select the Netflix 3.0.1 package (.xapk)" : "Netflix 3.0.1: " + _names[2], true)) Pick(2);
+        bool ready = _paths[0].Length > 0 && _paths[1].Length > 0 && _paths[2].Length > 0 && _trees != null;
+        if (UiButton(new Rect(x, 312, 560, 60), "Install and play", ready))
         {
             long free = FreeBytes();
             if (free >= 0 && free < RequiredBytes)
@@ -337,10 +364,10 @@ public sealed class TftfLauncher : MonoBehaviour
                 return;
             }
             _installing = true; _message = "";
-            TftfInstaller.Start(_root, _paths[0], _paths[1], _trees, Path.Combine(Application.persistentDataPath, "asset_cache/odr"));
+            TftfInstaller.Start(_root, _paths[0], _paths[1], _paths[2], _trees, Path.Combine(Application.persistentDataPath, "asset_cache/odr"));
             return;
         }
-        if (_message.Length > 0) UiLabel(new Rect(x, 356, 560, 80), _message, true);
+        if (_message.Length > 0) UiLabel(new Rect(x, 384, 560, 80), _message, true);
     }
 
 #if TFTF_VR

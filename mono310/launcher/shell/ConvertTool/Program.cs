@@ -19,9 +19,11 @@ static class Program
 {
     static int Main(string[] a)
     {
-        if (a.Length == 5 && a[0] == "odr")      // odr <9.2.0 apk> <out dir> <cdn> <cl>
+        if ((a.Length == 5 || a.Length == 6) && a[0] == "odr")      // odr <9.2.0 apk> <out dir> <cdn> <cl> [<Netflix 3.0.1 .xapk>]
         {
-            Tftf.Odr.OdrWadBuilder.Build(a[1], a[2], a[3], a[4], Console.WriteLine);
+            if (a.Length == 5) { Tftf.Odr.OdrWadBuilder.Build(a[1], a[2], a[3], a[4], Console.WriteLine); return 0; }
+            using (var netflix = Tftf.Odr.SplitApkSet.Open(a[5], Path.Combine(a[2], "split_tmp")))
+                Tftf.Odr.OdrWadBuilder.Build(a[1], a[2], a[3], a[4], Console.WriteLine, netflix: netflix);
             return 0;
         }
         if (a.Length == 3 && a[0] == "tree")      // tree <trees.bin> <engine class id>

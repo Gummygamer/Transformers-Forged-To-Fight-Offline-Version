@@ -59,12 +59,14 @@ public class TftfBootstrap : MonoBehaviour
         TftfResources.MountShaderMap(Path.Combine(dir, "shadermap.txt"));
         TftfTextureProbe.Start(dir);
         TftfResources.Etc1Fix = File.Exists(Path.Combine(dir, "etc1fix.txt"));
-        string movesPath = Path.Combine(dir, "moves92.bundle");
-        if (File.Exists(movesPath))
+        foreach (var movesName in new[] { "moves92.bundle", "moves301.bundle" })     // each is unloaded after mounting: same identity
         {
+            string movesPath = Path.Combine(dir, movesName);
+            if (!File.Exists(movesPath)) continue;
             var mreq = AssetBundle.LoadFromFileAsync(movesPath);
             yield return mreq;
             if (mreq.assetBundle != null) TftfResources.MountDonorMoves(mreq.assetBundle);
+            else Debug.LogError("[TFTF] donor moves failed to load: " + movesName);
         }
         TftfResources.FixMaterialShaders(bundle);
         var fixer = new GameObject("TftfMaterialFixer");

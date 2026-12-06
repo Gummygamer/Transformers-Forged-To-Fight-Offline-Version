@@ -1,10 +1,12 @@
-// Newly authored. The first-run installation: reads the user's own 3.1.0 and 9.2.0 APKs and produces, under
+// Newly authored. The first-run installation: reads the user's own 3.1.0 and 9.2.0 APKs and the Netflix 3.0.1 release
+// (a split package such as .xapk) and produces, under
 // persistentDataPath/tftf, everything the recompiled game needs (nothing of the original game ships in this app).
 //   base/assets/        the 3.1.0 APK's loose assets (bundles, manifests)
 //   resources.bundle    the 3.1.0 player data converted for the Unity 2020 runtime
 //   moves92.bundle      the 9.2.0 move files the donor fighters need
+//   moves301.bundle     the Netflix 3.0.1 move files (Chromia and Dead End, which 9.2.0 does not have)
 //   lang92/             the 9.2.0 string tables of every language
-//   odr/                manifest.json + wad/toc.zip built from the 9.2.0 on-demand bundles
+//   odr/                manifest.json + wad/toc.zip built from the 9.2.0 on-demand bundles, plus the Netflix-only bots
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -33,10 +35,10 @@ public sealed class ZipDataSource : IPlayerDataSource
 public static class TftfInstaller
 {
 #if UNITY_STANDALONE_WIN
-    public const int Version = 9;                                     // crystal packs added to the content package
+    public const int Version = 10;                                    // Netflix 3.0.1 bots (Chromia, Dead End) added
     const int BundlePlatform = 19;     // StandaloneWindows64: the player refuses the APKs' bundles stamped for Android
 #else
-    public const int Version = 6;                                     // crystal packs added to the content package
+    public const int Version = 7;                                     // Netflix 3.0.1 bots (Chromia, Dead End) added
     const int BundlePlatform = 0;      // phone: the APKs' bundles already match the player
 #endif
     public static volatile string Status = "";
@@ -53,13 +55,14 @@ public static class TftfInstaller
         catch { return false; }
     }
 
-    /// <summary>Starts the installation on a worker thread. apk310/apk92 are readable (seekable) file paths.</summary>
-    public static void Start(string root, string apk310, string apk92, byte[] treesBin, string odrCacheDir)
+    /// <summary>Starts the installation on a worker thread. apk310/apk92/netflix301 are readable (seekable) file paths;
+    /// netflix301 is the Netflix 3.0.1 split package (.xapk/.apks/.apkm) or an APK holding its asset packs.</summary>
+    public static void Start(string root, string apk310, string apk92, string netflix301, byte[] treesBin, string odrCacheDir)
     {
         _root = root; Done = false; Error = null; Progress = 0; Status = "Starting";
         new Thread(() =>
         {
-            try { Run(root, apk310, apk92, treesBin, odrCacheDir); Done = true; }
+            try { Run(root, apk310, apk92, netflix301, treesBin, odrCacheDir); Done = true; }
             catch (Exception e) { Error = e.Message; UnityEngine.Debug.LogError("[TFTF] install failed: " + e); Note("FAILED: " + e); }
         }) { Name = "TftfInstaller", IsBackground = true }.Start();
     }
@@ -78,7 +81,13 @@ public static class TftfInstaller
         catch { }
     }
 
-    static void Run(string root, string apk310, string apk92, byte[] treesBin, string odrCacheDir)
+    /// <summary>What the Netflix 3.0.1 release must contain (also used by the first-run screen to check the picked file).</summary>
+    public static readonly string[] NetflixMarkers = {
+        "assets/chromia_gs_kabam_odr/toc.txt", "assets/assetpack/chromia_gs_kabam_odr/chromia_gs_kabam.assetbundle",
+        "assets/deadend_gs_deluxe2015_odr/toc.txt", "assets/assetpack/deadend_gs_deluxe2015_odr/deadend_gs_deluxe2015.assetbundle",
+        "assets/assetpack/characters/moves.assetbundle" };
+
+    static void Run(string root, string apk310, string apk92, string netflix301, byte[] treesBin, string odrCacheDir)
     {
         Directory.CreateDirectory(root);
         try { File.Delete(Path.Combine(root, "ready.txt")); } catch { }
@@ -128,22 +137,32 @@ public static class TftfInstaller
             UnityEngine.Debug.Log("[TFTF] string tables: " + TftfLanguages.Extract(z92, root));
         }
 
-        Step("Building the content package (this takes a few minutes)", 0.45f);
-        string odr = Path.Combine(root, "odr");
-        int packs = 0;
-        if (Directory.Exists(odr)) Directory.Delete(odr, true);
-        OdrWadBuilder.Build(apk92, odr, "http://127.0.0.1:8090", "822754", s =>
+        using (var netflix = SplitApkSet.Open(netflix301, Path.Combine(root, "split_tmp")))
         {
-            Status = "Building the content package";
-            if (s.StartsWith("wad ", StringComparison.Ordinal) && ++packs <= 80) Progress = 0.45f + 0.5f * packs / 80f;
-        }, writeZip: false, bundleTransform: BundlePlatform != 0 ? b => BundleRetarget.Retarget(b, BundlePlatform) : (Func<byte[], byte[]>)null);
+            foreach (var m in NetflixMarkers)
+                if (netflix.Find(m) == null) throw new Exception("The third file is not the Netflix 3.0.1 release (missing " + m + ").");
+            Step("Extracting Netflix release move data", 0.44f);
+            CopyEntry(netflix.Find("assets/assetpack/characters/moves.assetbundle"), Path.Combine(root, "moves301.bundle"), true);
+
+            Step("Building the content package (this takes a few minutes)", 0.45f);
+            string odr = Path.Combine(root, "odr");
+            int packs = 0;
+            if (Directory.Exists(odr)) Directory.Delete(odr, true);
+            OdrWadBuilder.Build(apk92, odr, "http://127.0.0.1:8090", "822754", s =>
+            {
+                Status = "Building the content package";
+                if (s.StartsWith("wad ", StringComparison.Ordinal) && ++packs <= 80) Progress = 0.45f + 0.5f * packs / 80f;
+            }, writeZip: false, bundleTransform: BundlePlatform != 0 ? b => BundleRetarget.Retarget(b, BundlePlatform) : (Func<byte[], byte[]>)null,
+            netflix: netflix);
+        }
+        string odrDir = Path.Combine(root, "odr");
         // The game would download the package from the content server and unpack it into its cache (minutes). Put the
         // finished WAD where that unpacking would leave it: <cache>/<sha1 of Path.Combine(url path, wad name)>.wad
         // (DownloadExtractor joins them with Path.Combine, so the separator is '\' on Windows).
         Directory.CreateDirectory(odrCacheDir);
         string cached = Path.Combine(odrCacheDir, Sha1Hex(Path.Combine("/odr/wad/toc.zip", "toc.wad")) + ".wad");
         if (File.Exists(cached)) File.Delete(cached);
-        File.Move(Path.Combine(odr, "toc.wad"), cached);
+        File.Move(Path.Combine(odrDir, "toc.wad"), cached);
 
         File.WriteAllText(Path.Combine(root, "ready.txt"), Version.ToString());
         Step("Done", 1f);

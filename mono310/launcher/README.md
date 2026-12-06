@@ -12,19 +12,21 @@
 ## What this is
 
 A build of the recompiled 3.1.0 game (see [`../README.md`](../README.md)) that contains **no game
-assets**. On first start it asks you for your own 3.1.0 and 9.2.0 APKs, converts what it needs on the
+assets**. On first start it asks you for your own 3.1.0 and 9.2.0 APKs and the Netflix 3.0.1 release, converts what it needs on the
 phone and then starts the game with its own offline server inside the app. Design, measurements and
 pitfalls: [`../ANDROID_LAUNCHER.md`](../ANDROID_LAUNCHER.md). Third-party parts:
 [`../THIRD_PARTY.md`](../THIRD_PARTY.md). **Status: works on one device.**
 
 ## For players
 
-1. Have both game APKs on the phone (3.1.0 build 822754 and 9.2.0). The launcher cannot download them.
+1. Have the game files on the phone: the 3.1.0 APK (build 822754), the 9.2.0 APK and the Netflix 3.0.1 release as one
+   split package (`.xapk`, `.apks` or `.apkm` holding the base APK and `default.apk`). The launcher cannot download them.
 2. Install the launcher APK and open it.
-3. Tap "Select the 3.1.0 APK" and choose that file, then "Select the 9.2.0 APK" and choose that file.
+3. Tap "Select the 3.1.0 APK" and choose that file, then "Select the 9.2.0 APK" and choose that file, then
+   "Select the Netflix 3.0.1 package" and choose the whole package file (it supplies Chromia and Dead End).
 4. Tap "Install and play" and wait (under a minute). Nothing is uploaded anywhere. When it is done the app closes and
    starts itself again once, so that the game starts exactly as it will on every later launch.
-5. The first time you press play, the game unpacks about 450 MB of content from inside the app. The
+5. The first time you press play, the game unpacks about 550 MB of content from inside the app. The
    title screen stays up for a few minutes. Later starts skip all of this.
 
 Everything is stored in the app's private folder (`Android/data/unicronslair.bigrobot/files/tftf`); uninstalling the app

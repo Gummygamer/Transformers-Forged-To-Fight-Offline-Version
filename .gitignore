@@ -5,6 +5,9 @@
 # hooks from source and obtain the base APK from an entitled copy of the game.
 *.so
 *.apk
+*.xapk
+*.apks
+*.apkm
 
 # Backups of built native libraries (for example libdothook.so.pre-pr-backup).
 *.so.*
