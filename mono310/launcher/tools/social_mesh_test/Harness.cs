@@ -60,23 +60,29 @@ class Harness
         while (!File.Exists(Path.Combine(root,"stop"))) System.Threading.Thread.Sleep(200);
         TftfChatMesh.Stop(); TftfSocialNet.Stop(); TftfMesh.Stop(); return 0;
     }
+    static string MeshAid() { string aid=TftfAllianceMesh.CurrentAid; return aid=="offline" || aid=="none" || aid=="2000000000001" ? "" : aid; }
+    static IEnumerable<string> Rooms() { string a=MeshAid(); return string.IsNullOrEmpty(a) ? new string[0] : new [] { a,a+"a",a+"_bg0",a+"_bg1",a+"_bg2",a+"o" }; }
+    static string[] RoomMembers(string room) { string a=MeshAid(); if(string.IsNullOrEmpty(a))return new string[0]; if(room==a+"o")return TftfAllianceMesh.Officers(a); if(room==a || room==a+"a" || room==a+"_bg0" || room==a+"_bg1" || room==a+"_bg2")return TftfAllianceMesh.Members(a); return new string[0]; }
     static int AllianceNode(string[] args)
     {
         string root=args[3]; Directory.CreateDirectory(root);
         TftfMesh.TestId=args[4]; TftfMesh.CachePath=Path.Combine(root,"mesh-cache");
+        if(args[0]=="full") { TftfSocialNet.Port=int.Parse(args[6]); TftfSocialNet.Start(root); TftfChatMesh.Rooms=Rooms; TftfChatMesh.RoomMembers=RoomMembers; }
         string error=TftfMesh.Join(args[1]); if(error!=null) throw new Exception(error);
         TftfAllianceMesh.DisplayName=args[4]; TftfAllianceMesh.Start(root,args[2]);
-        if(args[0]=="ave") { TftfAveMesh.DisplayName=args[4]; TftfAveMesh.Start(root,args[2]); }
+        if(args[0]=="ave" || args[0]=="full") { TftfAveMesh.DisplayName=args[4]; TftfAveMesh.Start(root,args[2]); }
+        if(args[0]=="full") TftfChatMesh.Start(root);
         File.WriteAllText(Path.Combine(root,"uid"),TftfAllianceMesh.Uid);
+        if(args[0]=="full") File.WriteAllText(Path.Combine(root,"chatuid"),TftfChatMesh.Uid);
         long end=TftfRaidNet.Now()+int.Parse(args[5]);
         while(TftfRaidNet.Now()<end && !File.Exists(Path.Combine(root,"stop"))) System.Threading.Thread.Sleep(200);
-        if(args[0]=="ave") TftfAveMesh.Stop(); TftfAllianceMesh.Stop(); TftfMesh.Stop(); return 0;
+        if(args[0]=="full") TftfChatMesh.Stop(); if(args[0]=="ave" || args[0]=="full") TftfAveMesh.Stop(); TftfAllianceMesh.Stop(); if(args[0]=="full") TftfSocialNet.Stop(); TftfMesh.Stop(); return 0;
     }
     static int Main(string[] args)
     {
         try {
             if (args[0] == "node") return Node(args);
-            if (args[0] == "alliance" || args[0] == "ave") return AllianceNode(args);
+            if (args[0] == "alliance" || args[0] == "ave" || args[0] == "full") return AllianceNode(args);
             Records(args[0]);
             int sent=0;TftfSocialNet.LocalSent += (room,item) => { if(room=="global")sent++; };
             TftfSocialNet.Start(args[0]);Check(TftfSocialNet.Running,"start");

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise alliance replication using isolated servers and a local bootstrap."""
-import json, os, pathlib, socket, subprocess, tempfile, time, urllib.request
+import json, os, pathlib, socket, subprocess, sys, tempfile, time, urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+from integration import Peer
 REPO = HERE.parents[3]
 MONO = pathlib.Path(os.environ['UNITY_2020_ROOT']) / 'Editor/Data/MonoBleedingEdge/bin'
 
@@ -22,7 +24,7 @@ def wait(fn, label, timeout=100):
 
 def run():
     root=pathlib.Path(tempfile.mkdtemp(prefix='tftf-ave-integration-')); print('logs:',root,flush=True)
-    children=[]; handles=[]; ports=[port() for _ in range(3)]
+    children=[]; handles=[]; peers=[]; ports=[port() for _ in range(3)]; ws_ports=[port() for _ in range(2)]
     def start(args,log,env=None):
         f=open(root/log,'w'); handles.append(f)
         p=subprocess.Popen(list(map(str,args)),cwd=REPO,env=env,stdout=f,stderr=subprocess.STDOUT); children.append(p); return p
@@ -47,8 +49,10 @@ def run():
         start(['python3','Server/p2p_bootstrap/bootstrap.py','--host','127.0.0.1','--port',ports[2]],'bootstrap.log')
         for i in range(2):
             name=chr(65+i); folder=root/name; folder.mkdir()
-            start([MONO/'mono',root/'social.exe','ave','127.0.0.1:'+str(ports[2]),'http://127.0.0.1:'+str(ports[i]),folder,name,'600'],name+'-node.log')
+            start([MONO/'mono',root/'social.exe','full','127.0.0.1:'+str(ports[2]),'http://127.0.0.1:'+str(ports[i]),folder,name,'600',ws_ports[i]],name+'-node.log')
         uids=[wait(lambda i=i: (root/chr(65+i)/'uid').read_text(),'node identity') for i in range(2)]
+        for i in range(2):
+            assert wait(lambda i=i: (root/chr(65+i)/'chatuid').read_text(),'chat identity') == uids[i]
         wait(lambda: json.loads((root/'A-server/.fakeserver-alliance.json').read_text()).get('mesh_uid')==uids[0], 'A bridge synced')
         created=request(0,'/alliances/create',{'name':'Vanguard','tag':'VGD','pubType':'open'})
         aid=str(created['alliance']['uid']); refresh=request(0,'/alliances/refresh')
@@ -60,6 +64,15 @@ def run():
             a=request(0,'/alliances/refresh'); b=request(1,'/alliances/refresh'); da=doc(0,aid); db=doc(1,aid)
             return da and db and da['ver']==db['ver'] and len(da['members'])==2 and len(a['members'])==2 and len(b['members'])==2 and da['members'][0]['rank']=='leader' and da['members'][1]['rank']=='member' and da['members'][1]['uid']==uids[1]
         wait(joined,'join converged')
+        for ws_port in ws_ports:
+            peer=wait(lambda: Peer(ws_port),'websocket'); peers.append(peer)
+            peer.join(aid); peer.join(aid+'_bg0')
+        pa,pb=peers
+        pa.chat(aid,'alliance hello','A'); pb.chat(aid+'_bg0','bg hello','B')
+        wait(lambda: pb.matching('alliance hello'),'alliance chat A->B')
+        wait(lambda: pa.matching('bg hello'),'battlegroup chat B->A')
+        for peer in peers: peer.close()
+        peers.clear()
         for i in range(2):
             request(i,'/quests/quest-begin/ave-normal',{})
             request(i,'/quests/quest-join/ave-normal-0',{'tm0':'optimusprime_cin_tf'})
@@ -80,6 +93,9 @@ def run():
         request(1,'/alliances/leave',{'aid':aid})
         wait(lambda: len(request(0,'/alliances/refresh')['members'])==1 and uids[1] not in users(0),'departed peer filtered')
     finally:
+        for peer in peers:
+            try: peer.close()
+            except OSError: pass
         for p in children:
             if p.poll() is None: p.terminate()
         for p in children:
