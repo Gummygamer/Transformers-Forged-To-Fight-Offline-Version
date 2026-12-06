@@ -41,6 +41,9 @@
 **New**
 
 - Alliance missions (AvE): playable offline with your single-player alliance, unlocked at profile level 2.
+- Online alliances: create or join an alliance over the P2P network and see its members.
+- Chat with players in global, alliance, leadership and alliance mission battlegroup rooms over the P2P network.
+- Alliance mission progress and score are shared with alliance members. Offline play works as before.
 
 ## 0.18
 

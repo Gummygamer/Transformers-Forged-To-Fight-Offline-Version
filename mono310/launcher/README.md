@@ -65,7 +65,8 @@ managed DLLs into the existing APK. Android starts the Legible server through `T
 IL2CPP player's `System.Diagnostics.Process.Start` cannot launch it.
 
 Online Arena fights between two players (relay server, lockstep netcode, the in-game panel) are described in
-[`ONLINE_PVP.md`](ONLINE_PVP.md).
+[`ONLINE_PVP.md`](ONLINE_PVP.md). Online alliances, chat and alliance missions are described in
+[`ONLINE_SOCIAL.md`](ONLINE_SOCIAL.md).
 
 A Meta Quest VR variant (`TFTF_VR=1`: the game on a big screen in a VR room, fights in stereo) is described in
 [`QUEST_VR.md`](QUEST_VR.md). It is built but not yet run on a headset.
