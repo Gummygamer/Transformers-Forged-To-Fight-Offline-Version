@@ -33,6 +33,19 @@ function event_ok(event: Json): boolean
   jsonout.as_text(jsonout.obj_get(event, "eventtype")) == "ave" and jsonout.as_text(jsonout.obj_get(event, "state")) == "Running" and contains_text_item(names, "OFFLINE OPERATION")
 end
 
+function tuning_level_ok(method: text, path: text): boolean
+  intent: check the served alliance mission level lock
+  let result: Json = jsonout.obj_get(jsonout.parse_json(fakeserver.resolve_response(method, path).body), "result")
+  let tuning: Json = unwrap_or(get(jsonout.list_items(result), 0), jsonout.json_obj([]))
+  let lock: Json = jsonout.obj_get(jsonout.obj_get(tuning, "level_lock_tuning"), "fightLanding_avx")
+  jsonout.as_int(jsonout.obj_get(lock, "ml")) == 2
+end
+
+function test_tuning_level(): boolean
+  intent: check plain and mono tuning responses
+  tuning_level_ok("GET", "/tuning") and tuning_level_ok("GET", "/tuning?cl=822754") and tuning_level_ok("POST", "/tuning?cl=822754")
+end
+
 function test_event(): boolean
   intent: check the served event
   let data: Json = jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic("/autorefresh/events/refresh", "")), "result")
@@ -200,6 +213,7 @@ function main(): nothing
   set failed = failed + report("empty refresh", test_empty_refresh())
   set failed = failed + report("empty routes", test_empty_routes())
   set failed = failed + report("plain quests", test_plain_quests())
+  set failed = failed + report("tuning level", test_tuning_level())
   set failed = failed + report("event", test_event())
   set failed = failed + report("quests", test_quests())
   set failed = failed + report("entitlements", test_entitlements())
@@ -210,7 +224,7 @@ function main(): nothing
   set failed = failed + report("fights", test_fights())
   set failed = failed + report("history", test_history())
   set failed = failed + report("quit and restart", test_quit_restart())
-  print(to_text(13 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(14 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 
