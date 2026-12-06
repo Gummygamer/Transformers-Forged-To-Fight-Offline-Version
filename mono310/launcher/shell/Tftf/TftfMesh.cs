@@ -230,6 +230,14 @@ public static class TftfMesh
     {
         lock (_gate) { var ids = new List<string>(); foreach (var l in _links.Values) if (l.Up) ids.Add(l.Id); return ids.ToArray(); }
     }
+    public static ServicePacket[] DrainServices(string prefix)
+    {
+        lock (_gate) {
+            var found = new List<ServicePacket>(); int count = _services.Count;
+            while (count-- > 0) { var packet = _services.Dequeue(); if (packet.Body.StartsWith(prefix, StringComparison.Ordinal)) found.Add(packet); else _services.Enqueue(packet); }
+            return found.ToArray();
+        }
+    }
     public static ServicePacket[] DrainServices()
     {
         lock (_gate) { var packets = _services.ToArray(); _services.Clear(); return packets; }
@@ -258,7 +266,9 @@ public static class TftfMesh
     }
     static void Service(string source, string body, bool neighbour)
     {
-        if (!ServiceBody(body) || _services.Count >= 256) return;
+        if (!ServiceBody(body)) return;
+        // Evict the oldest packet so an undrained service cannot permanently block another.
+        if (_services.Count >= 256) _services.Dequeue();
         _services.Enqueue(new ServicePacket { Source = source, Body = body, Neighbour = neighbour });
     }
 

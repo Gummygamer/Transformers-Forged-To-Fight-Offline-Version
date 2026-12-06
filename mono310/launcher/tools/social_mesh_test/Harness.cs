@@ -31,9 +31,40 @@ class Harness
     }
     static JObj Push(Peer p,string text) {var a=p.Receive();Check(Convert.ToInt32(a[0])==0 && (string)a[2]=="global","push frame");var item=(JObj)((List<object>)a[3])[0];Check((string)item["text"]==text,"push text");return item;}
     static void Join(Peer p) {p.Send(A(0,1,"join",A("global",O("history",true,"limit",100))));var a=p.Receive();Check(a[3] is List<object>,"join array");}
+    static void Records(string root)
+    {
+        Directory.CreateDirectory(root);
+        using (var key = new TftfRaidNet.Identity(Path.Combine(root,"record-key")))
+        using (var other = new TftfRaidNet.Identity(Path.Combine(root,"other-key"))) {
+            long now = TftfRaidNet.Now();
+            var item = O("id","1700000000000-000000000001","name","Tester","text","hello", "ts",now,"attributes",O("uid","local","name","Tester"));
+            var r = TftfChatMesh.Record.Create(key,"global",item); var rebuilt = r.Item();
+            Check(r != null && (string)rebuilt["uid"] == key.Uid && (string)rebuilt["name"] == "Tester" && (string)rebuilt["text"] == "hello", "signed record round trip");
+            Check(TftfChatMesh.Record.Parse(r.Wire.Replace("hello","hallo"),now)==null,"tampered text rejected");
+            Check(TftfChatMesh.Record.Parse(r.Wire.Replace(key.Public,other.Public),now)==null,"wrong key rejected");
+            Check(TftfChatMesh.Record.Parse(r.Wire,now+604801)==null,"expired rejected");
+            item["text"] = new string('界',500); r = TftfChatMesh.Record.Create(key,"global",item);
+            Check(r != null && r.Wire.Length <= 1050 && r.Text.Length > 0,"multibyte shrink");
+            Check(TftfChatMesh.Record.Create(key,"bad room",item)==null,"non-token room rejected");
+            Check(!TftfChatMesh.Shared("2000000000001"),"offline alliance remains local");
+        }
+    }
+    static int Node(string[] args)
+    {
+        string root=args[2]; Directory.CreateDirectory(root);
+        TftfMesh.TestId=args[3]; TftfMesh.CachePath=Path.Combine(root,"mesh-cache");
+        TftfSocialNet.Port=int.Parse(args[4]); TftfSocialNet.Start(root);
+        TftfChatMesh.RoomMembers = room => { string p=Path.Combine(root,"members"); return room == "777000000001" && File.Exists(p) ? File.ReadAllText(p).Trim().Split(',') : new string[0]; };
+        string error=TftfMesh.Join(args[1]); if(error!=null) throw new Exception(error);
+        TftfChatMesh.Start(root); File.WriteAllText(Path.Combine(root,"uid"),TftfChatMesh.Uid);
+        while (!File.Exists(Path.Combine(root,"stop"))) System.Threading.Thread.Sleep(200);
+        TftfChatMesh.Stop(); TftfSocialNet.Stop(); TftfMesh.Stop(); return 0;
+    }
     static int Main(string[] args)
     {
         try {
+            if (args[0] == "node") return Node(args);
+            Records(args[0]);
             int sent=0;TftfSocialNet.LocalSent += (room,item) => { if(room=="global")sent++; };
             TftfSocialNet.Start(args[0]);Check(TftfSocialNet.Running,"start");
             using(var a=new Peer()) using(var b=new Peer()) {

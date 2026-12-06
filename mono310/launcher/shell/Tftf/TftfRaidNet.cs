@@ -68,7 +68,7 @@ public static class TftfRaidNet
             return uid.ToString(CultureInfo.InvariantCulture);
         }
     }
-    static bool Verify(string uid, string key, string body, string signature)
+    public static bool Verify(string uid, string key, string body, string signature)
     {
         try
         {
@@ -379,7 +379,7 @@ public static class TftfRaidNet
     static void Tick()
     {
         long now = Now();
-        foreach (var p in TftfMesh.DrainServices()) Handle(p, now);
+        foreach (var p in TftfMesh.DrainServices("R")) Handle(p, now);
         if (now - _syncAt >= 5) { Sync(now); _syncAt = now; }
         if (now - _digestAt >= 30)
         {

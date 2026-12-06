@@ -13,5 +13,13 @@ public sealed class TftfSocialGlue : MonoBehaviour
         Object.DontDestroyOnLoad(go);
         instance = go.AddComponent<TftfSocialGlue>();
     }
-    void OnApplicationQuit() { TftfSocialNet.Stop(); }
+    float nextCheck;
+    void Update()
+    {
+        if (Time.unscaledTime < nextCheck) return;
+        nextCheck = Time.unscaledTime + 2f;
+        if (TftfRaidNet.Uid.Length > 0) TftfChatMesh.Start(Path.Combine(Application.persistentDataPath, "tftf"));
+    }
+    void OnApplicationPause(bool paused) { TftfChatMesh.Paused = paused; }
+    void OnApplicationQuit() { TftfChatMesh.Stop(); TftfSocialNet.Stop(); }
 }

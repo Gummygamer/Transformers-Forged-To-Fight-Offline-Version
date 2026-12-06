@@ -10,7 +10,7 @@ using Tftf.Odr;
 
 public static class TftfSocialNet
 {
-    public const int Port = 8091;
+    public static int Port = 8091;
     public static volatile string LastError = "";
     public static event Action<string, JObj> LocalSent;
     static readonly object Gate = new object();
