@@ -2,7 +2,6 @@
 
 ## Table of contents
 
-- [Unreleased](#unreleased)
 - [1.0](#10)
 - [0.18](#018)
 - [0.17.1](#0171)
@@ -37,27 +36,22 @@
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
 
-## Unreleased
+## 1.0
 
 **New**
 
 - Chromia and Dead End, the two bots of the Netflix 3.0.1 release, can be unlocked from the Bot Crystal. Each Bot
   Crystal has a 20% chance to unlock one while either is still locked.
+- Alliance missions (AvE): playable offline with your single-player alliance, unlocked at profile level 2.
+- Online alliances: create or join an alliance over the P2P network and see its members.
+- Chat with players in global, alliance, leadership and alliance mission battlegroup rooms over the P2P network.
+- Alliance mission progress and score are shared with alliance members. Offline play works as before.
 
 **Changed**
 
 - The first-run screen also asks for the Netflix 3.0.1 release as its split package (`.xapk`, `.apks` or `.apkm`),
   which holds the models, moves and portraits of Chromia and Dead End. Existing installs ask for all three files once
   more.
-
-## 1.0
-
-**New**
-
-- Alliance missions (AvE): playable offline with your single-player alliance, unlocked at profile level 2.
-- Online alliances: create or join an alliance over the P2P network and see its members.
-- Chat with players in global, alliance, leadership and alliance mission battlegroup rooms over the P2P network.
-- Alliance mission progress and score are shared with alliance members. Offline play works as before.
 
 ## 0.18
 
