@@ -85,7 +85,7 @@ function test_alliance_rank(): boolean
   intent: check the refreshed member rank is leader text
   let data: Json = jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic("/alliances/refresh", "")), "result")
   let member: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(data, "members")), 0), jsonout.json_obj([]))
-  jsonout.as_text(jsonout.obj_get(member, "rank")) == "leader"
+  jsonout.as_text(jsonout.obj_get(member, "rank")) == "leader" and jsonout.as_text(jsonout.obj_get(jsonout.obj_get(data, "alliance"), "uid")) == "2000000000001"
 end
 
 function response_result(path: text, body: text): Json

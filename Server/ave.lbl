@@ -1,6 +1,11 @@
 use jsonout
 use gamedata
 
+public function alliance_id(): text
+  intent: identify the offline alliance
+  "2000000000001"
+end
+
 public function is_qid(qid: text): boolean
   intent: identify an offline operation or its battlegroup
   qid == "ave-normal" or qid == "ave-heroic" or qid == "ave-master" or qid == "ave-normal-0" or qid == "ave-heroic-0" or qid == "ave-master-0"
@@ -45,6 +50,6 @@ public function active(state: Json, summary: Json): Json
   let updated: Json = jsonout.obj_set(jsonout.obj_set(instance, "data", jsonout.obj_set(summary, "setId", jsonout.json_text("ave_offline_operation"))), "progression", progression(state))
   let parent: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(old, "category", jsonout.json_text("AvE")), "mode", jsonout.json_text("ave")), "data", summary)
   let named: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(parent, "qid", jsonout.json_text(qid)), "id", jsonout.json_text(qid)), "t", jsonout.obj_get(state, "t"))
-  let identified: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(named, "uniqueId", jsonout.json_text(qid)), "_id", jsonout.json_text(qid)), "aid", jsonout.json_text("offline-alliance")), "hash", jsonout.json_text("offline-ave-operation"))
+  let identified: Json = jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(jsonout.obj_set(named, "uniqueId", jsonout.json_text(qid)), "_id", jsonout.json_text(qid)), "aid", jsonout.json_text(alliance_id())), "hash", jsonout.json_text("offline-ave-operation"))
   jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([jsonout.json_pair(qid, jsonout.obj_set(identified, "instances", jsonout.json_list([updated])))]))])
 end

@@ -616,18 +616,45 @@ function test_ave_profile_and_alliance_refresh_are_consistent(): boolean
   let profile: Json = result(fakeserver.dynamic("/userprofile/?stoken=" ++ session.stoken, ""))
   let refreshed: Json = result(fakeserver.dynamic("/alliances/refresh?stoken=" ++ session.stoken, ""))
   let profile_alliance: Json = jsonout.obj_get(profile, "alliance")
-  jsonout.as_text(jsonout.obj_get(profile, "aid")) == "offline-alliance" and jsonout.as_text(jsonout.obj_get(profile_alliance, "aid")) == "offline-alliance" and jsonout.as_text(jsonout.obj_get(refreshed, "aid")) == "offline-alliance" and length(jsonout.list_items(jsonout.obj_get(refreshed, "members"))) == 1
+  let refresh_alliance: Json = jsonout.obj_get(refreshed, "alliance")
+  jsonout.as_text(jsonout.obj_get(profile, "aid")) == "2000000000001" and jsonout.as_text(jsonout.obj_get(profile_alliance, "aid")) == "2000000000001" and jsonout.as_text(jsonout.obj_get(refresh_alliance, "aid")) == "2000000000001" and length(jsonout.list_items(jsonout.obj_get(refreshed, "members"))) == 1
 end
 
 function test_auth_login_data_populates_alliance_manager_contract(): boolean
   intent: test
   let data: Json = result(fakeserver.resolve_response("POST", "/auth/login").body)
   let alliance: Json = jsonout.obj_get(data, "alliance")
-  let config: Json = jsonout.obj_get(data, "config")
-  let set_data: Json = jsonout.obj_get(data, "set")
+  let config: Json = jsonout.obj_get(alliance, "config")
+  let set_data: Json = jsonout.obj_get(alliance, "set")
   let members: Json = jsonout.obj_get(alliance, "members")
   let local_member: Json = unwrap_or(get(jsonout.list_items(members), 0), jsonout.json_obj([]))
-  jsonout.as_text(jsonout.obj_get(alliance, "aid")) == "offline-alliance" and length(jsonout.list_items(members)) == 1 and jsonout.as_text(jsonout.obj_get(local_member, "rank")) == "leader" and jsonout.type_name(jsonout.obj_get(config, "ranks")) == "object" and jsonout.type_name(set_data) == "object"
+  jsonout.as_text(jsonout.obj_get(alliance, "aid")) == "2000000000001" and length(jsonout.list_items(members)) == 1 and jsonout.as_text(jsonout.obj_get(local_member, "rank")) == "leader" and jsonout.type_name(jsonout.obj_get(config, "ranks")) == "object" and jsonout.type_name(set_data) == "object"
+end
+
+function contains_text_item(items: Json, value: text): boolean
+  intent: find a text value in a list
+  mutable found: boolean = false
+  for item in jsonout.list_items(items) do
+    if jsonout.as_text(item) == value then set found = true end
+  end
+  found
+end
+
+function test_account_data_alliance_contract(): boolean
+  intent: check account data provides the alliance manager fields
+  let session: Session = fakeserver.ensure_session("alliance-contract-test", "Contract Commander")
+  let data: Json = result(fakeserver.dynamic("/account/data?stoken=" ++ session.stoken, ""))
+  let alliance: Json = jsonout.obj_get(data, "alliance")
+  let leader: Json = jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(alliance, "config"), "ranks"), "leader")
+  let member: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(alliance, "members")), 0), jsonout.json_obj([]))
+  jsonout.as_text(jsonout.obj_get(alliance, "uid")) == "2000000000001" and jsonout.as_text(jsonout.obj_get(alliance, "tag")) != "" and contains_text_item(jsonout.obj_get(leader, "entitlements"), "bank_spend") and jsonout.type_name(jsonout.obj_get(alliance, "set")) == "object" and jsonout.as_text(jsonout.obj_get(member, "rank")) == "leader" and jsonout.as_text(jsonout.obj_get(member, "uid")) == session.uid
+end
+
+function test_alliance_refresh_contract(): boolean
+  intent: check refresh returns alliance and member list
+  let data: Json = result(fakeserver.dynamic("/alliances/refresh", ""))
+  let alliance: Json = jsonout.obj_get(data, "alliance")
+  jsonout.type_name(alliance) == "object" and jsonout.as_text(jsonout.obj_get(alliance, "uid")) == "2000000000001" and jsonout.type_name(jsonout.obj_get(data, "members")) == "list" and length(jsonout.list_items(jsonout.obj_get(data, "members"))) == 1
 end
 
 function test_resolve_response_profile_variant_for_mono202(): boolean
@@ -852,6 +879,8 @@ function main_group_4_existing(): integer
   set failed = failed + report("test_ave_event_and_difficulty_sets_are_served", test_ave_event_and_difficulty_sets_are_served())
   set failed = failed + report("test_ave_profile_and_alliance_refresh_are_consistent", test_ave_profile_and_alliance_refresh_are_consistent())
   set failed = failed + report("test_auth_login_data_populates_alliance_manager_contract", test_auth_login_data_populates_alliance_manager_contract())
+  set failed = failed + report("test_account_data_alliance_contract", test_account_data_alliance_contract())
+  set failed = failed + report("test_alliance_refresh_contract", test_alliance_refresh_contract())
   set failed = failed + report("test_request_body_comma_decimals_are_repaired", test_request_body_comma_decimals_are_repaired())
   set failed = failed + report("test_request_body_balance_check_rejects_truncated_bodies", test_request_body_balance_check_rejects_truncated_bodies())
   set failed = failed + report("test_login_survives_comma_decimal_body", test_login_survives_comma_decimal_body())
