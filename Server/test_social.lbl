@@ -30,13 +30,21 @@ function milestone(): boolean
   jsonout.as_text(jsonout.obj_get(node, "tag")) == "alliance_join" and jsonout.as_text(jsonout.obj_get(node, "category")) == "xp" and jsonout.as_int(jsonout.obj_get(node, "level_num")) == 2 and jsonout.as_text(jsonout.obj_get(redeemer, "t")) == "inv" and jsonout.as_text(jsonout.obj_get(redeemer, "n")) == "alliance_join_entitlement" and jsonout.as_int(jsonout.obj_get(redeemer, "q")) == 1
 end
 
+function activity_room(rooms: a list of Json): boolean
+  intent: find the alliance activity chat room
+  for room in rooms do
+    if jsonout.as_text(jsonout.obj_get(room, "name")) == "3000000000001a" and jsonout.as_text(jsonout.obj_get(room, "type")) == "alliance_activity" then return true end
+  end
+  false
+end
+
 function rooms(): boolean
   intent: check chat configuration for an alliance and no alliance
   let empty: a list of Json = jsonout.list_items(jsonout.obj_get(chat.chat_config(""), "rooms"))
   let joined: a list of Json = jsonout.list_items(jsonout.obj_get(chat.chat_config("3000000000001"), "rooms"))
   let first: Json = unwrap_or(get(empty, 0), jsonout.json_obj([]))
   let alliance: Json = unwrap_or(get(joined, 1), jsonout.json_obj([]))
-  length(empty) == 1 and jsonout.as_text(jsonout.obj_get(first, "name")) == "global" and length(joined) == 6 and jsonout.as_text(jsonout.obj_get(alliance, "name")) == "3000000000001"
+  length(empty) == 1 and jsonout.as_text(jsonout.obj_get(first, "name")) == "global" and length(joined) == 7 and jsonout.as_text(jsonout.obj_get(alliance, "name")) == "3000000000001" and activity_room(joined)
 end
 
 function existing_tests(): integer

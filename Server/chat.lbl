@@ -6,8 +6,8 @@ function room(name: text, kind: text): Json
 end
 
 public function chat_config(alliance_id: text): Json
-  intent: build local chat configuration, alliance id, officer id plus o, battlegroups id plus _bg and index
-  let rooms: Json = if alliance_id == "" then jsonout.json_list([room("global", "global")]) else jsonout.json_list([room("global", "global"), room(alliance_id, "alliance"), room(alliance_id ++ "o", "alliance_leadership"), room(alliance_id ++ "_bg0", "ave"), room(alliance_id ++ "_bg1", "ave"), room(alliance_id ++ "_bg2", "ave")]) end
+  intent: build local chat configuration with alliance activity leadership and battlegroup rooms
+  let rooms: Json = if alliance_id == "" then jsonout.json_list([room("global", "global")]) else jsonout.json_list([room("global", "global"), room(alliance_id, "alliance"), room(alliance_id ++ "a", "alliance_activity"), room(alliance_id ++ "o", "alliance_leadership"), room(alliance_id ++ "_bg0", "ave"), room(alliance_id ++ "_bg1", "ave"), room(alliance_id ++ "_bg2", "ave")]) end
   jsonout.json_obj([jsonout.json_pair("url", jsonout.json_text("ws://127.0.0.1:8091/chat")), jsonout.json_pair("rooms", rooms), jsonout.json_pair("client_ctr_attr", jsonout.json_obj([])), jsonout.json_pair("splitToken", jsonout.json_text("--")), jsonout.json_pair("roomPostfix", jsonout.json_text(""))])
 end
 
