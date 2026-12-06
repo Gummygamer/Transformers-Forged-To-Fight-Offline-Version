@@ -142,7 +142,7 @@ public static class TftfInstaller
             foreach (var m in NetflixMarkers)
                 if (netflix.Find(m) == null) throw new Exception("The third file is not the Netflix 3.0.1 release (missing " + m + ").");
             Step("Extracting Netflix release move data", 0.44f);
-            CopyEntry(netflix.Find("assets/assetpack/characters/moves.assetbundle"), Path.Combine(root, "moves301.bundle"), true);
+            CopyNetflixBundle(netflix.Find("assets/assetpack/characters/moves.assetbundle"), Path.Combine(root, "moves301.bundle"));
 
             Step("Building the content package (this takes a few minutes)", 0.45f);
             string odr = Path.Combine(root, "odr");
@@ -153,7 +153,7 @@ public static class TftfInstaller
                 Status = "Building the content package";
                 if (s.StartsWith("wad ", StringComparison.Ordinal) && ++packs <= 80) Progress = 0.45f + 0.5f * packs / 80f;
             }, writeZip: false, bundleTransform: BundlePlatform != 0 ? b => BundleRetarget.Retarget(b, BundlePlatform) : (Func<byte[], byte[]>)null,
-            netflix: netflix);
+            netflix: netflix, netflixTransform: b => NetflixBundle(b));
         }
         string odrDir = Path.Combine(root, "odr");
         // The game would download the package from the content server and unpack it into its cache (minutes). Put the
@@ -177,6 +177,21 @@ public static class TftfInstaller
             foreach (var b in h) sb.Append(b.ToString("X2"));
             return sb.ToString();
         }
+    }
+
+    // The Netflix 3.0.1 bundles are built by Unity 2021.3 (UnityFS format 8): rewritten for the 2020.3 player, then
+    // retargeted like every other bundle on Windows.
+    static byte[] NetflixBundle(byte[] b)
+    {
+        b = BundleRetarget.Downgrade(b);
+        return BundlePlatform != 0 ? BundleRetarget.Retarget(b, BundlePlatform) : b;
+    }
+
+    static void CopyNetflixBundle(ZipArchiveEntry e, string target)
+    {
+        var ms = new MemoryStream((int)e.Length);
+        using (var src = e.Open()) src.CopyTo(ms);
+        File.WriteAllBytes(target, NetflixBundle(ms.ToArray()));
     }
 
     static void CopyEntry(ZipArchiveEntry e, string target, bool bundle)

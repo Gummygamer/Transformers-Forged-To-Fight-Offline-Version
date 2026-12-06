@@ -63,13 +63,15 @@ Measured by diffing the original 3.1.0 APK against the recompiled one. **[📄 b
 - **Every 9.2.0 bundle.** They already target 2020.3.31f1, so a 2020 player loads them as they
   are. The WAD step only re-lays them out and writes a `toc`. **[📄 binary]** (engine header of
   all 102 bundles)
-- **The Netflix 3.0.1 bundles of Chromia and Dead End (not yet verified on a device).** The release is a split package:
-  the base APK holds `assets/<pack>/toc.txt`, `default.apk` holds the bundles, `moves.assetbundle` and the portraits
-  (`Tftf/Odr/SplitApkSet.cs` reads both in place). These bundles are stamped **2021.3.39f1**, newer than the player.
-  They carry type trees and share serialized-file version 22 with 2020.3, so they are packed unchanged. If a 2020
-  player refuses them or draws them wrong, the engine stamp or the shaders are the first suspects.
-  Their moves come from the Netflix `moves.assetbundle`, installed as `moves301.bundle` and mounted after
-  `moves92.bundle`. It only adds move names that 9.2.0 lacks. **[📄 binary]** (PC WAD build + `build_odr_wad.py --selftest`)
+- **The Netflix 3.0.1 bundles of Chromia and Dead End.** The release is a split package: the base APK holds
+  `assets/<pack>/toc.txt`, `default.apk` holds the bundles, `moves.assetbundle` and the portraits (`Tftf/Odr/SplitApkSet.cs`
+  reads both in place). These bundles are UnityFS **format 8 stamped 2021.3.39f1**, and the 2020.3 player refuses them as
+  they are ("Unable to read header from archive file"). `BundleRetarget.Downgrade` rewrites them as uncompressed format 6
+  stamped 2020.3.31f1, keeping the serialized files unchanged (they share version 22). After that, models, effects and
+  moves load, and both bots fight. Their moves come from the Netflix `moves.assetbundle`, installed as `moves301.bundle`
+  and mounted after `moves92.bundle`; it only adds move names that 9.2.0 lacks. Their text (bio, special-attack names)
+  is in no APK, so `Server/data/strings_en.json` supplies it. **[👁 live]** (A52, 2026-12-06: crystal unlock, roster,
+  detail model, squad, a won fight with Dead End)
 
 ## What needs conversion
 

@@ -122,6 +122,7 @@ public static class TftfLanguages
         {
             string lang = code.ToLowerInvariant();
             LoadFolder("en");
+            LoadProjectStrings();
             foreach (var t in EB.Assets.LoadAll<TextAsset>("Languages/en"))
             {
                 EB.Localizer.LoadStringsFromText(t.text);
@@ -132,6 +133,14 @@ public static class TftfLanguages
             Debug.Log("[TFTF] language " + lang + ": " + EB.Localizer.Strings.Count + " strings");
         }
         catch (Exception e) { Debug.LogError("[TFTF] language fallbacks: " + e); }
+    }
+
+    // Server/data/strings_en.json: English strings no APK has (Chromia and Dead End from the Netflix release, whose text
+    // came from Netflix's servers), in the same table format, used for every language.
+    static void LoadProjectStrings()
+    {
+        string path = Path.Combine(Root, "Server/data/strings_en.json");
+        if (File.Exists(path)) EB.Localizer.LoadStringsFromText(File.ReadAllText(path));
     }
 
     static IEnumerable<string> Tables(string lang)

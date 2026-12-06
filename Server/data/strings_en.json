@@ -1,0 +1,44 @@
+{
+ "strings": [
+  {
+   "k": "ID_CHARACTER_BIOS_CHROMIA_GS",
+   "v": "A veteran of the Autobot front lines, Chromia rides as hard as she fights. She closes distance on two wheels, opens fire with twin pistols and is gone before the smoke clears. Underestimating her is the last mistake most Decepticons make.",
+   "vn": "1"
+  },
+  {
+   "k": "ID_SPECIAL_ATTACK_CHROMIA_GS_0",
+   "v": "Twin Pistol Barrage",
+   "vn": "1"
+  },
+  {
+   "k": "ID_SPECIAL_ATTACK_CHROMIA_GS_1",
+   "v": "Burnout",
+   "vn": "1"
+  },
+  {
+   "k": "ID_SPECIAL_ATTACK_CHROMIA_GS_2",
+   "v": "Full Throttle",
+   "vn": "1"
+  },
+  {
+   "k": "ID_CHARACTER_BIOS_DEADEND_GS",
+   "v": "A Stunticon who expects the worst from every race and every fight, Dead End still never misses a chance to wreck someone's day. Behind the gloom is a fast car and a faster shotgun.",
+   "vn": "1"
+  },
+  {
+   "k": "ID_SPECIAL_ATTACK_DEADEND_GS_0",
+   "v": "Scattershot",
+   "vn": "1"
+  },
+  {
+   "k": "ID_SPECIAL_ATTACK_DEADEND_GS_1",
+   "v": "Road Rage",
+   "vn": "1"
+  },
+  {
+   "k": "ID_SPECIAL_ATTACK_DEADEND_GS_2",
+   "v": "No Way Out",
+   "vn": "1"
+  }
+ ]
+}

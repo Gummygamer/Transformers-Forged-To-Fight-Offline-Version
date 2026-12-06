@@ -26,6 +26,11 @@ static class Program
                 Tftf.Odr.OdrWadBuilder.Build(a[1], a[2], a[3], a[4], Console.WriteLine, netflix: netflix);
             return 0;
         }
+        if (a.Length == 3 && a[0] == "downgrade")      // downgrade <2021 bundle> <out bundle>
+        {
+            File.WriteAllBytes(a[2], BundleRetarget.Downgrade(File.ReadAllBytes(a[1])));
+            return 0;
+        }
         if (a.Length == 3 && a[0] == "tree")      // tree <trees.bin> <engine class id>
         {
             var tdb = TreeDb.Load(File.ReadAllBytes(a[1]));

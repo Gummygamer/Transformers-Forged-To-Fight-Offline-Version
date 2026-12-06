@@ -35,7 +35,7 @@ namespace Tftf.Odr
         /// <summary>Builds toc.wad, toc.zip and manifest.json in outDir from the 9.2.0 APK. bundleTransform, when set,
         /// rewrites every bundle before it is stored (the Windows player restamps the build target).</summary>
         public static void Build(string donorApk, string outDir, string cdn, string cl, Action<string> log, bool writeZip = true,
-            Func<byte[], byte[]> bundleTransform = null, SplitApkSet netflix = null)
+            Func<byte[], byte[]> bundleTransform = null, SplitApkSet netflix = null, Func<byte[], byte[]> netflixTransform = null)
         {
             var packs = new List<string>(BasePacks);
             packs.AddRange(CharacterPacks.Where(c => !packs.Contains(c)));
@@ -116,12 +116,13 @@ namespace Tftf.Odr
                         var packBundles = (JObj)tocs[pack]["bundles"];
                         var names = packBundles.Items.Select(k => k.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
                         var transformed = new Dictionary<string, byte[]>();
-                        if (bundleTransform != null)
+                        var xf = netflix != null && NetflixPacks.Contains(pack) ? netflixTransform ?? Tftf.Convert.BundleRetarget.Downgrade : bundleTransform;
+                        if (xf != null)
                             foreach (var bname in names)      // before the toc is written: its size fields must match
                             {
                                 var ms = new MemoryStream((int)bundleSrc[bname].Value.Length);
                                 using (var s = bundleSrc[bname].Value.Open()) s.CopyTo(ms);
-                                transformed[bname] = bundleTransform(ms.ToArray());
+                                transformed[bname] = xf(ms.ToArray());
                                 ((JObj)packBundles[bname])["size"] = (long)transformed[bname].Length;
                             }
                         string tname = pack + "/toc.txt";

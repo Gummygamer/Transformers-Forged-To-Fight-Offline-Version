@@ -9,7 +9,25 @@ namespace Tftf.Convert
 {
     public static class BundleRetarget
     {
-        public static byte[] Retarget(byte[] b, int platform)
+        public static byte[] Retarget(byte[] b, int platform) { return Repack(b, platform, null); }
+
+        /// <summary>The Netflix 3.0.1 bundles are UnityFS format 8 stamped 2021.3.39f1, which the 2020.3 player refuses
+        /// ("Unable to read header from archive file"). Rewrite them in the format the player reads, stamped with its
+        /// version; the serialized files inside are kept as they are.</summary>
+        public static byte[] Downgrade(byte[] b)
+        {
+            if (b.Length < 8 || Encoding.ASCII.GetString(b, 0, 8) != "UnityFS\0") return b;
+            int p = 8;
+            uint fmt = U32(b, ref p);
+            CStr(b, ref p);
+            string engine = CStr(b, ref p);
+            if (fmt <= 7 && !engine.StartsWith("2021", StringComparison.Ordinal)) return b;
+            return Repack(b, 0, PlayerEngine);
+        }
+
+        public const string PlayerEngine = "2020.3.31f1";
+
+        static byte[] Repack(byte[] b, int platform, string engineOverride)
         {
             if (b.Length < 8 || Encoding.ASCII.GetString(b, 0, 8) != "UnityFS\0") return b;   // not a bundle: nothing to restamp
             int p = 8;
@@ -50,7 +68,7 @@ namespace Tftf.Convert
                 uint nf = U32(info, ref q);
                 var node = new FsNode { Name = CStr(info, ref q), Flags = nf, Data = new byte[size] };
                 Buffer.BlockCopy(data, (int)off, node.Data, 0, (int)size);
-                if ((nf & 4) != 0) StampPlatform(node.Data, platform);
+                if ((nf & 4) != 0 && platform != 0) StampPlatform(node.Data, platform);
                 nodes.Add(node);
             }
             if (TextureTranscode.EtcToBc1)
@@ -61,7 +79,7 @@ namespace Tftf.Convert
             }
             if (ShaderGlCore.Enabled)
                 foreach (var n in nodes) if ((n.Flags & 4) != 0) n.Data = ShaderGlCore.ConvertSerializedFile(n.Data);
-            return UnityFsWriter.Write(nodes, engine);
+            return UnityFsWriter.Write(nodes, engineOverride ?? engine);
         }
 
         // SerializedFile header: big-endian sizes and version, endianness byte at 16, then the metadata (in that
