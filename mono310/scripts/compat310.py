@@ -1669,6 +1669,15 @@ def apply(assets: Path):
     generic(fp); generic(main)
     third_party(assets)
     specific(fp, main)
+    # Guard Android-only AndroidBenchmark JNI in BenchmarkManager.Connect so jnistub does not stub out State = Connected on Windows.
+    replace_in(fp, "EB/Sparx/BenchmarkManager.cs",
+               "\t\t\tif (_enableProcesses)\n\t\t\t{\n\t\t\t\tAndroidJavaClass androidJavaClass = new AndroidJavaClass(\"com.explodingbarrel.android.AndroidBenchmark\");",
+               "#if UNITY_ANDROID && !UNITY_EDITOR\n\t\t\tif (_enableProcesses)\n\t\t\t{\n\t\t\t\tAndroidJavaClass androidJavaClass = new AndroidJavaClass(\"com.explodingbarrel.android.AndroidBenchmark\");",
+               "P_WIN1a BenchmarkManager AndroidBenchmark guard open")
+    replace_in(fp, "EB/Sparx/BenchmarkManager.cs",
+               "\t\t\t\t\t_api.ReportProcesses(hashtable2);\n\t\t\t\t}\n\t\t\t}\n\t\t\tbase.State = SubSystemState.Connected;",
+               "\t\t\t\t\t_api.ReportProcesses(hashtable2);\n\t\t\t\t}\n\t\t\t}\n#endif\n\t\t\tbase.State = SubSystemState.Connected;",
+               "P_WIN1b BenchmarkManager AndroidBenchmark guard close")
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)
