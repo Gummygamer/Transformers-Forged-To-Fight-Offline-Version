@@ -5,6 +5,7 @@ Shader "EBG/UI/HudSpecialGlow"
 {
     Properties
     {
+        _MainTex ("Unused", 2D) = "white" {}
         _GlowTex ("Glow", 2D) = "white" {}
         _PulseRate ("Pulse Rate", Float) = 1.5
     }

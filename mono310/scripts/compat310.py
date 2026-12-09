@@ -1669,6 +1669,11 @@ def apply(assets: Path):
     generic(fp); generic(main)
     third_party(assets)
     specific(fp, main)
+    # Case-insensitive MatineeActorTrack path matching so SP3 vehicle/weapon transform tracks bind reliably.
+    replace_in(fp, "EB/Animation/Matinee/MatineeActorTrack.cs",
+               "\t\t\t\tif (text.Equals(objectParents))",
+               "\t\t\t\tif (text.Equals(objectParents, StringComparison.OrdinalIgnoreCase))",
+               "P_SP3 MatineeActorTrack case-insensitive FixupEntity")
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)
