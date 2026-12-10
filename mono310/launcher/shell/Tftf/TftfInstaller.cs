@@ -35,10 +35,10 @@ public sealed class ZipDataSource : IPlayerDataSource
 public static class TftfInstaller
 {
 #if UNITY_STANDALONE_WIN
-    public const int Version = 10;                                    // Netflix 3.0.1 bots (Chromia, Dead End) added
+    public const int Version = 11;                                    // projectile alias move map added
     const int BundlePlatform = 19;     // StandaloneWindows64: the player refuses the APKs' bundles stamped for Android
 #else
-    public const int Version = 8;                                     // native 9.2.0 shaders extracted into resources.bundle
+    public const int Version = 9;                                     // projectile alias move map added
     const int BundlePlatform = 0;      // phone: the APKs' bundles already match the player
 #endif
     public static volatile string Status = "";
@@ -144,6 +144,13 @@ public static class TftfInstaller
                 if (netflix.Find(m) == null) throw new Exception("The third file is not the Netflix 3.0.1 release (missing " + m + ").");
             Step("Extracting Netflix release move data", 0.44f);
             CopyNetflixBundle(netflix.Find("assets/assetpack/characters/moves.assetbundle"), Path.Combine(root, "moves301.bundle"));
+            Step("Mapping projectile move aliases", 0.445f);
+            var extraBundles = new[] {
+                ReadZipEntry(netflix.Find("assets/assetpack/chromia_gs_kabam_odr/chromia_gs_kabam.assetbundle")),
+                ReadZipEntry(netflix.Find("assets/assetpack/deadend_gs_deluxe2015_odr/deadend_gs_deluxe2015.assetbundle"))
+            };
+            int projCount = ProjectileMoveMapBuilder.Build(apk92, Path.Combine(root, "moves92.bundle"), Path.Combine(root, "moves301.bundle"), extraBundles, Path.Combine(root, "proj_movemap.txt"));
+            UnityEngine.Debug.Log("[TFTF] projectile move aliases mapped: " + projCount);
 
             Step("Building the content package (this takes a few minutes)", 0.45f);
             string odr = Path.Combine(root, "odr");
@@ -186,6 +193,14 @@ public static class TftfInstaller
     {
         b = BundleRetarget.Downgrade(b);
         return BundlePlatform != 0 ? BundleRetarget.Retarget(b, BundlePlatform) : b;
+    }
+
+    static byte[] ReadZipEntry(ZipArchiveEntry e)
+    {
+        if (e == null) return null;
+        var ms = new MemoryStream((int)Math.Max(e.Length, 16));
+        using (var src = e.Open()) src.CopyTo(ms);
+        return ms.ToArray();
     }
 
     static void CopyNetflixBundle(ZipArchiveEntry e, string target)

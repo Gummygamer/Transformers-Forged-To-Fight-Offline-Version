@@ -27,13 +27,20 @@ namespace Tftf.Convert
 
         public const string PlayerEngine = "2020.3.31f1";
 
-        static byte[] Repack(byte[] b, int platform, string engineOverride)
+        internal static List<FsNode> UnpackNodes(byte[] b)
         {
-            if (b.Length < 8 || Encoding.ASCII.GetString(b, 0, 8) != "UnityFS\0") return b;   // not a bundle: nothing to restamp
+            string engine;
+            return UnpackBundle(b, out engine);
+        }
+
+        static List<FsNode> UnpackBundle(byte[] b, out string engine)
+        {
+            engine = null;
+            if (b.Length < 8 || Encoding.ASCII.GetString(b, 0, 8) != "UnityFS\0") return null;
             int p = 8;
             uint fmt = U32(b, ref p);
             CStr(b, ref p);
-            string engine = CStr(b, ref p);
+            engine = CStr(b, ref p);
             p += 8;                                                     // total size
             int ci = (int)U32(b, ref p), ui = (int)U32(b, ref p);
             uint flags = U32(b, ref p);
@@ -68,9 +75,18 @@ namespace Tftf.Convert
                 uint nf = U32(info, ref q);
                 var node = new FsNode { Name = CStr(info, ref q), Flags = nf, Data = new byte[size] };
                 Buffer.BlockCopy(data, (int)off, node.Data, 0, (int)size);
-                if ((nf & 4) != 0 && platform != 0) StampPlatform(node.Data, platform);
                 nodes.Add(node);
             }
+            return nodes;
+        }
+
+        static byte[] Repack(byte[] b, int platform, string engineOverride)
+        {
+            string engine;
+            var nodes = UnpackBundle(b, out engine);
+            if (nodes == null) return b;                                // not a bundle: nothing to restamp
+            foreach (var node in nodes)
+                if ((node.Flags & 4) != 0 && platform != 0) StampPlatform(node.Data, platform);
             if (TextureTranscode.EtcToBc1)
             {
                 var byName = new Dictionary<string, byte[]>();

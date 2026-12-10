@@ -1751,6 +1751,11 @@ def apply(assets: Path):
                "\t\t\t\tif (!mKeyboard.done && mKeyboard.active && (!string.IsNullOrEmpty(text2) || mTextEmpty))",
                "\t\t\t\tif (!mKeyboard.wasCanceled && (mKeyboard.active || mKeyboard.done) && (!string.IsNullOrEmpty(text2) || mTextEmpty))",
                "P_IME1b UIInput commit TouchScreenKeyboard on Done")
+    # Resolve 9.2.0 / Netflix 3.0.1 projectile fire/explode alias moves via owner prefab name + proj_movemap.txt.
+    replace_in(main, "EB/MoveEditor/MoveSet.cs",
+               "\t\t\tif (moveInfo != null)\n\t\t\t{\n\t\t\t\tmoveInfo.DeserializeFromTextAsset();",
+               "\t\t\tif (moveInfo != null)\n\t\t\t{\n\t\t\t\tif (moveInfo._asset == null && !string.IsNullOrEmpty(moveInfo._name))\n\t\t\t\t{\n\t\t\t\t\tmoveInfo._asset = TftfResources.ResolveDonorMove(base.gameObject.name, moveInfo._name);\n\t\t\t\t}\n\t\t\t\tmoveInfo.DeserializeFromTextAsset();",
+               "P_PROJ1 MoveSet resolve donor projectile alias moves")
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)

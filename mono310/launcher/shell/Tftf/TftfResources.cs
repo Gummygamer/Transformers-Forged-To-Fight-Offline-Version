@@ -16,6 +16,7 @@ public static class TftfResources
     // Move files of the 9.2.0 characters (the 3.1.0 moves bundle lacks them): the launcher copies the 9.2.0 APK's
     // characters/moves.assetbundle next to the converted bundle; "movedata92/<move name>" resolves against it.
     static System.Collections.Generic.Dictionary<string, TextAsset> _donorMoves;
+    static System.Collections.Generic.Dictionary<string, string> _projMoveMap;
 
     /// <summary>Adds a donor move bundle's text assets. A later bundle only adds moves the earlier ones lack (9.2.0 first,
     /// then the Netflix 3.0.1 bundle for its new bots).</summary>
@@ -26,6 +27,33 @@ public static class TftfResources
         // The 3.1.0 'moves' bundle has the same identity: unload this one (the text assets stay) so both can load.
         bundle.Unload(false);
         Debug.Log("[TFTF] donor moves mounted: " + _donorMoves.Count);
+    }
+
+    public static void MountProjectileMoveMap(string file)
+    {
+        if (!System.IO.File.Exists(file)) return;
+        _projMoveMap = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in System.IO.File.ReadAllLines(file))
+        {
+            var parts = line.Split('\t');
+            if (parts.Length >= 3) _projMoveMap[parts[0].Trim() + "|" + parts[1].Trim()] = parts[2].Trim();
+        }
+        Debug.Log("[TFTF] projectile move map mounted: " + _projMoveMap.Count);
+    }
+
+    public static TextAsset ResolveDonorMove(string ownerName, string moveName)
+    {
+        if (_donorMoves == null || string.IsNullOrEmpty(moveName)) return null;
+        TextAsset ta;
+        if (_donorMoves.TryGetValue(moveName, out ta)) return ta;
+        if (_projMoveMap != null && !string.IsNullOrEmpty(ownerName))
+        {
+            string cleanOwner = ownerName.EndsWith("(Clone)") ? ownerName.Substring(0, ownerName.Length - 7) : ownerName;
+            string mapped;
+            if (_projMoveMap.TryGetValue(cleanOwner + "|" + moveName, out mapped) && _donorMoves.TryGetValue(mapped, out ta))
+                return ta;
+        }
+        return null;
     }
 
     // Shader assets the game loads by path ("UI/Shaders/Opaque"): the converted stub shaders have no usable name, so the
