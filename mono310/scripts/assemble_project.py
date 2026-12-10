@@ -235,8 +235,14 @@ def package_server(A):
             for p in sorted((REPO / "Server" / d).rglob("*")):
                 if p.is_file():
                     z.write(p, f"Server/{d}/{p.relative_to(REPO / 'Server' / d)}")
-    # The ripped shaders are empty stand-ins; the game loads them by Resources path and swaps in authored ones by name.
+    # The ripped shaders are empty stand-ins; skip DummyShaderTextExporter Lambert stubs so they do not hijack Shader.Find and render UI black.
     for p in (RIP / "Assets/Resources").rglob("*.shader*"):
+        if p.suffix == ".shader" and "DummyShaderTextExporter" in p.read_text(encoding="utf-8", errors="ignore"):
+            continue
+        if p.name.endswith(".shader.meta"):
+            sh = p.with_suffix("")
+            if sh.exists() and "DummyShaderTextExporter" in sh.read_text(encoding="utf-8", errors="ignore"):
+                continue
         t = A / "Resources" / p.relative_to(RIP / "Assets/Resources")
         t.parent.mkdir(parents=True, exist_ok=True)
         if not t.exists():

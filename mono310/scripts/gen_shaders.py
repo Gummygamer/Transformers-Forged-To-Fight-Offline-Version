@@ -5,7 +5,18 @@ cannot be found by name. Usage: gen_shaders.py <out dir>"""
 import sys, re
 from pathlib import Path
 
-names = """EBG/UI/BlendColored|EBG/UI/Opaque|EBG/UI/OpaqueFlat|EBG/UI/BlendFlat|EBG/UI/BlendColoredMask
+names = """EBG/UI/BlendColored|EBG/UI/BlendColored (AlphaClip)|EBG/UI/BlendColored (SoftClip)
+EBG/UI/Blend|EBG/UI/Blend (AlphaClip)|EBG/UI/Blend (SoftClip)
+EBG/UI/BlendColoredAlpha8|EBG/UI/BlendColoredAlpha8 (AlphaClip)|EBG/UI/BlendColoredAlpha8 (SoftClip)
+EBG/UI/AdditiveMultColoredAlpha8|EBG/UI/AdditiveMultColoredAlpha8 (AlphaClip)|EBG/UI/AdditiveMultColoredAlpha8 (SoftClip)
+EBG/UI/Additive|EBG/UI/AdditiveColored|EBG/UI/AdditiveColored (SoftClip)
+EBG/UI/OverlayColored|EBG/UI/OverlayColored (AlphaClip)|EBG/UI/OverlayColored (SoftClip)
+EBG/UI/BlendDesaturate|EBG/UI/BlendDesaturateColored|EBG/UI/BlendDesaturate (AlphaClip)|EBG/UI/BlendDesaturate (SoftClip)
+EBG/UI/BlendHologram|EBG/UI/BlendHologram (AlphaClip)|EBG/UI/BlendHologram (SoftClip)
+EBG/UI/Blueprint|EBG/UI/Blueprint (AlphaClip)|EBG/UI/Blueprint (SoftClip)
+EBG/UI/Opaque|EBG/UI/OpaqueColored|EBG/UI/OpaqueColoredDepth|EBG/UI/OpaqueTint|EBG/UI/OpaqueFlat|EBG/UI/BlendFlat
+EBG/UI/BlendColoredMask|EBG/UI/BlendColoredMask (SoftClip)
+EBG/UI/AdditiveText|EBG/UI/AdditiveText (SoftClip)|EBG/UI/HologramText|EBG/UI/HologramText (SoftClip)
 EB/UI/Ember/Transparent/Blend Color No Fog|Unlit/Transparent Colored|Diffuse
 EB/Misc/ContactShadow|EB/Light/PointLight|EB/Light/TubeLight|EB/Light/SpotLight|EB/Light/AreaLight|EB/PBRTerrain
 Hidden/Light/Flare|Hidden/EB/RBInit|Hidden/EB/Blit|Hidden/EB/UIScreenCapture|Hidden/EB/RBSphere
@@ -19,10 +30,19 @@ Hidden/EB/LensFlare|Hidden/EB/DepthBlur|Hidden/EB/CharacterDamage|Hidden/EB/Blur
 GUI/Text Shader (SoftClip)|TFTF/Text|Particles/Alpha Blended|Particles/Additive
 Hidden/EB/PostFX/Generated/ParticleLowResVignetteBloomWarpFXAA""".replace("\n", "|").split("|")
 names = list(dict.fromkeys(n.strip() for n in names if n.strip()))
-TEXT = {"GUI/Text Shader", "GUI/Text Shader (SoftClip)", "TFTF/Text", "Unlit/Text", "Unlit - Text"}
+TEXT = {"GUI/Text Shader", "GUI/Text Shader (SoftClip)", "TFTF/Text", "Unlit/Text", "Unlit - Text",
+        "EBG/UI/AdditiveText", "EBG/UI/AdditiveText (SoftClip)", "EBG/UI/HologramText", "EBG/UI/HologramText (SoftClip)"}
+ALPHA8 = {"EBG/UI/BlendColoredAlpha8", "EBG/UI/BlendColoredAlpha8 (AlphaClip)", "EBG/UI/BlendColoredAlpha8 (SoftClip)",
+          "EBG/UI/AdditiveMultColoredAlpha8", "EBG/UI/AdditiveMultColoredAlpha8 (AlphaClip)", "EBG/UI/AdditiveMultColoredAlpha8 (SoftClip)"}
+FLAT = {"EBG/UI/BlendFlat", "EBG/UI/OpaqueFlat"}
+DESATURATE = {"EBG/UI/BlendDesaturate", "EBG/UI/BlendDesaturateColored", "EBG/UI/BlendDesaturate (AlphaClip)", "EBG/UI/BlendDesaturate (SoftClip)"}
+MASKED = {"EBG/UI/BlendColoredMask", "EBG/UI/BlendColoredMask (SoftClip)"}
 MULTIPASS = 8  # Hidden/EB/* effects index passes up to ~6 (Blur/DepthBlur/FXAA...)
-OPAQUE = {"EBG/UI/Opaque", "EBG/UI/OpaqueFlat", "Diffuse"}
-ADDITIVE = {"Hidden/Light/Flare", "Hidden/EB/LensFlare"}  # sun glows: alpha-blended, their dark texels drew a black ring over the sky
+OPAQUE = {"EBG/UI/Opaque", "EBG/UI/OpaqueColored", "EBG/UI/OpaqueColoredDepth", "EBG/UI/OpaqueTint", "EBG/UI/OpaqueFlat", "Diffuse"}
+ADDITIVE = {"Hidden/Light/Flare", "Hidden/EB/LensFlare",
+            "EBG/UI/Additive", "EBG/UI/AdditiveColored", "EBG/UI/AdditiveColored (SoftClip)",
+            "EBG/UI/AdditiveMultColoredAlpha8", "EBG/UI/AdditiveMultColoredAlpha8 (AlphaClip)", "EBG/UI/AdditiveMultColoredAlpha8 (SoftClip)",
+            "EBG/UI/AdditiveText", "EBG/UI/AdditiveText (SoftClip)"}
 
 PASS = '''        Pass
         {{
@@ -59,15 +79,39 @@ TPL = '''Shader "{name}"
 TEXT_FRAG = """fixed4 col = tex2D(_MainTex, i.texcoord);
                 if (col.r == 0.0 && col.g == 0.0 && col.b == 0.0 && col.a > 0.0) return fixed4(i.color.rgb, col.a * i.color.a);
                 return col * i.color;"""
+ALPHA8_FRAG = """fixed4 col = tex2D(_MainTex, i.texcoord);
+                return fixed4(i.color.rgb, col.a * i.color.a);"""
+FLAT_FRAG = """return i.color;"""
+DESAT_FRAG = """fixed4 col = tex2D(_MainTex, i.texcoord);
+                fixed g = dot(col.rgb, fixed3(0.299, 0.587, 0.114));
+                return fixed4(g * i.color.rgb, col.a * i.color.a);"""
+MASK_PASS = PASS.replace("sampler2D _MainTex; fixed4 _Color; float4 _MainTex_ST;",
+                         "sampler2D _MainTex; sampler2D _MaskTex; fixed4 _Color; float4 _MainTex_ST;")\
+                .replace("return tex2D(_MainTex, i.texcoord) * i.color;",
+                         "fixed4 c = tex2D(_MainTex, i.texcoord) * i.color; fixed m = tex2D(_MaskTex, i.texcoord).a; return fixed4(c.rgb, c.a * m);")
 out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 for n in names:
     op = n in OPAQUE
-    one = PASS.replace("return tex2D(_MainTex, i.texcoord) * i.color;", TEXT_FRAG) if n in TEXT else PASS
+    if n in TEXT:
+        one = PASS.replace("return tex2D(_MainTex, i.texcoord) * i.color;", TEXT_FRAG)
+    elif n in ALPHA8:
+        one = PASS.replace("return tex2D(_MainTex, i.texcoord) * i.color;", ALPHA8_FRAG)
+    elif n in FLAT:
+        one = PASS.replace("return tex2D(_MainTex, i.texcoord) * i.color;", FLAT_FRAG)
+    elif n in DESATURATE:
+        one = PASS.replace("return tex2D(_MainTex, i.texcoord) * i.color;", DESAT_FRAG)
+    elif n in MASKED:
+        one = MASK_PASS
+    else:
+        one = PASS
     count = MULTIPASS if n.startswith(("Hidden/EB", "EB/")) else 1
+    tpl = TPL.replace('_MainTex ("Texture", 2D) = "white" {}', '_MainTex ("Texture", 2D) = "white" {}\n        _MaskTex ("Mask", 2D) = "white" {}') if n in MASKED else TPL
     f = out / (re.sub(r"[^A-Za-z0-9]+", "_", n) + ".shader")
-    f.write_text(TPL.format(name=n, queue="Geometry" if op else "Transparent", rt="Opaque" if op else "Transparent",
-                            passes=one * count, zw="On" if op else "Off",
-                            blend="Off" if op else "One One" if n in ADDITIVE else "SrcAlpha OneMinusSrcAlpha"))
+    ui_op = op and n.startswith("EBG/UI/")
+    f.write_text(tpl.format(name=n, queue="Transparent" if ui_op else ("Geometry" if op else "Transparent"),
+                            rt="Opaque" if op else "Transparent",
+                            passes=one * count, zw="Off" if (not op or ui_op) else "On",
+                            blend="Off" if op else "SrcAlpha One" if n in ADDITIVE else "SrcAlpha OneMinusSrcAlpha"))
 LIT = '''Shader "TFTF/LitTex"
 {
     Properties { _MainTex ("Texture", 2D) = "white" {} _Color ("Tint", Color) = (1,1,1,1) }
