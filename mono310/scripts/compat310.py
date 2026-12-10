@@ -1678,6 +1678,11 @@ def apply(assets: Path):
                "\t\t\t\t\t_api.ReportProcesses(hashtable2);\n\t\t\t\t}\n\t\t\t}\n\t\t\tbase.State = SubSystemState.Connected;",
                "\t\t\t\t\t_api.ReportProcesses(hashtable2);\n\t\t\t\t}\n\t\t\t}\n#endif\n\t\t\tbase.State = SubSystemState.Connected;",
                "P_WIN1b BenchmarkManager AndroidBenchmark guard close")
+    # Case-insensitive MatineeActorTrack path matching so SP3 vehicle/weapon transform tracks bind reliably.
+    replace_in(fp, "EB/Animation/Matinee/MatineeActorTrack.cs",
+               "\t\t\t\tif (text.Equals(objectParents))",
+               "\t\t\t\tif (text.Equals(objectParents, StringComparison.OrdinalIgnoreCase))",
+               "P_SP3 MatineeActorTrack case-insensitive FixupEntity")
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)

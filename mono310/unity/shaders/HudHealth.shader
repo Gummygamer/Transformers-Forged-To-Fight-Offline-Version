@@ -41,6 +41,7 @@ Shader "TFTF/HudHealth"
             {
                 float fromPortrait = 1.0 - i.uv.x;       // 0 at the portrait end, 1 at the far end
                 float health = i.color.a;
+                if (health <= 0.001 && i.color.g <= 0.001 && i.color.r <= 0.001) return fixed4(0, 0, 0, 0);
                 float trail = max(i.color.g, health);
                 fixed4 c;
                 if (fromPortrait <= health)
