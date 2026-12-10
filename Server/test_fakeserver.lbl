@@ -816,7 +816,7 @@ function test_account_name_renames_the_session(): boolean
   let refused: text = fakeserver.dynamic("/account/name" ++ q, "\{\"name\":\"no spaces\"\}")
   let saved: Json = result(fakeserver.dynamic("/account/name" ++ q, "\{\"name\":\"Prime_One\",\"assignUnique\":false\}"))
   let user_name: text = jsonout.as_text(jsonout.obj_get(jsonout.obj_get(saved, "user"), "name"))
-  jsonout.type_name(jsonout.obj_get(response(checked), "error")) == "null" and contains_text(refused, "\"err\"") and user_name == "Prime_One" and fakeserver.session_for_token(session.stoken).name == "Prime_One" and fakeserver.clean_nickname("ab") == "" and fakeserver.clean_nickname("A52 de X") == ""
+  jsonout.type_name(jsonout.obj_get(response(checked), "error")) == "null" and contains_text(refused, "\"err\"") and user_name == "Prime_One" and fakeserver.session_for_token(session.stoken).name == "Prime_One" and fakeserver.clean_nickname("ab") == "" and fakeserver.clean_nickname("A52 de X") == "" and fakeserver.clean_nickname("擎天柱老大") == "擎天柱老大" and fakeserver.clean_nickname("a|bcd") == ""
 end
 
 function ave_entry(ent: Json): Json

@@ -1007,12 +1007,12 @@ public function random_nickname(): text
 end
 
 public function clean_nickname(value: text): text
-  intent: clean a chosen nickname allowing letters, digits, Unicode/CJK, - and _ while rejecting separators and control chars (3 to 16 characters)
+  intent: clean a chosen nickname allowing letters, digits, Unicode and CJK, - and _ while rejecting spaces, separators and control chars (3 to 16 characters)
   let trimmed: text = trim(value)
   let len: integer = text_length(trimmed)
   if len < 3 or len > 16 then
     ""
-  else if contains_text(trimmed, "|") or contains_text(trimmed, ",") or contains_text(trimmed, "\n") or contains_text(trimmed, "\r") or contains_text(trimmed, "\t") or contains_text(trimmed, "\"") or contains_text(trimmed, "\\") then
+  else if contains_text(trimmed, " ") or contains_text(trimmed, "|") or contains_text(trimmed, ",") or contains_text(trimmed, "\n") or contains_text(trimmed, "\r") or contains_text(trimmed, "\t") or contains_text(trimmed, "\"") or contains_text(trimmed, "\\") then
     ""
   else
     trimmed
