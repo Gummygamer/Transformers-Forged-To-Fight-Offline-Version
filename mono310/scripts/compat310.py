@@ -1742,6 +1742,15 @@ def apply(assets: Path):
                "\t\tfloat fixedDeltaTime = timeScale * (1f / 30f);",
                "\t\tfloat fixedDeltaTime = timeScale * (TftfNet.LockstepActive ? (1f / 30f) : (1f / 60f));",
                "P_FPS1e Simulation 60Hz offline combat")
+    # Fix NGUI UIInput dropping Android TouchScreenKeyboard text on the Done frame in Unity 2020.3 (fixes CJK/IME input).
+    replace_in(fp, "UIInput.cs",
+               "\t\t\tstring text2 = ((!mKeyboard.done && mKeyboard.active) ? mKeyboard.text : mCached);",
+               "\t\t\tstring text2 = ((!mKeyboard.wasCanceled && (mKeyboard.active || mKeyboard.done)) ? mKeyboard.text : mCached);",
+               "P_IME1a UIInput read TouchScreenKeyboard on Done")
+    replace_in(fp, "UIInput.cs",
+               "\t\t\t\tif (!mKeyboard.done && mKeyboard.active && (!string.IsNullOrEmpty(text2) || mTextEmpty))",
+               "\t\t\t\tif (!mKeyboard.wasCanceled && (mKeyboard.active || mKeyboard.done) && (!string.IsNullOrEmpty(text2) || mTextEmpty))",
+               "P_IME1b UIInput commit TouchScreenKeyboard on Done")
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)

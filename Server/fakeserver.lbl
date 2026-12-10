@@ -1007,17 +1007,16 @@ public function random_nickname(): text
 end
 
 public function clean_nickname(value: text): text
-  intent: clean a chosen nickname to letters, digits, - and _ or return empty when it is not 3 to 16 characters
-  mutable result: text = ""
-  mutable index: integer = 0
-  while index < text_length(value) do
-    let character: text = substring(value, index, 1)
-    if contains_text("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", character) then
-  set result = result ++ character
-end
-    set index = index + 1
+  intent: clean a chosen nickname allowing letters, digits, Unicode/CJK, - and _ while rejecting separators and control chars (3 to 16 characters)
+  let trimmed: text = trim(value)
+  let len: integer = text_length(trimmed)
+  if len < 3 or len > 16 then
+    ""
+  else if contains_text(trimmed, "|") or contains_text(trimmed, ",") or contains_text(trimmed, "\n") or contains_text(trimmed, "\r") or contains_text(trimmed, "\t") or contains_text(trimmed, "\"") or contains_text(trimmed, "\\") then
+    ""
+  else
+    trimmed
   end
-  if text_length(result) >= 3 and text_length(result) <= 16 and text_length(result) == text_length(value) then result else "" end
 end
 
 public function set_session_name(stoken: text, name: text): Session
