@@ -1730,14 +1730,27 @@ def apply(assets: Path):
                "Application.targetFrameRate = 60;",
                "Application.targetFrameRate = 120;",
                "P_FPS1b Sparx PerformanceManager 120 FPS")
+    # Single-line anchors only (no decompiled blocks): each statement of the cinematic frame-rate setup is replaced on its own.
     replace_in(main, "TFormMatineeContainer.cs",
-               "\t\tApplication.targetFrameRate = 30;\n\t\tQualitySettings.vSyncCount = 2;\n\t\tUnityEngine.Time.fixedDeltaTime = 1f / 30f;",
-               "\t\tApplication.targetFrameRate = 120;\n\t\tQualitySettings.vSyncCount = 0;\n\t\tUnityEngine.Time.fixedDeltaTime = TftfNet.LockstepActive ? (1f / 30f) : (1f / 60f);",
-               "P_FPS1c TFormMatineeContainer 120 FPS / 60Hz offline sim")
+               "\t\tApplication.targetFrameRate = 30;",
+               "\t\tApplication.targetFrameRate = 120;",
+               "P_FPS1c TFormMatineeContainer 120 FPS")
+    replace_in(main, "TFormMatineeContainer.cs",
+               "\t\tQualitySettings.vSyncCount = 2;",
+               "\t\tQualitySettings.vSyncCount = 0;",
+               "P_FPS1c TFormMatineeContainer vSync off")
+    replace_in(main, "TFormMatineeContainer.cs",
+               "\t\tUnityEngine.Time.fixedDeltaTime = 1f / 30f;",
+               "\t\tUnityEngine.Time.fixedDeltaTime = TftfNet.LockstepActive ? (1f / 30f) : (1f / 60f);",
+               "P_FPS1c TFormMatineeContainer 60Hz offline sim")
     replace_in(fp, "EB/Animation/Matinee/MatineeContainer.cs",
-               "\t\t\tApplication.targetFrameRate = 30;\n\t\t\tQualitySettings.vSyncCount = 2;",
-               "\t\t\tApplication.targetFrameRate = 120;\n\t\t\tQualitySettings.vSyncCount = 0;",
+               "\t\t\tApplication.targetFrameRate = 30;",
+               "\t\t\tApplication.targetFrameRate = 120;",
                "P_FPS1d MatineeContainer 120 FPS")
+    replace_in(fp, "EB/Animation/Matinee/MatineeContainer.cs",
+               "\t\t\tQualitySettings.vSyncCount = 2;",
+               "\t\t\tQualitySettings.vSyncCount = 0;",
+               "P_FPS1d MatineeContainer vSync off")
     replace_in(main, "Simulation.cs",
                "\t\tfloat fixedDeltaTime = timeScale * (1f / 30f);",
                "\t\tfloat fixedDeltaTime = timeScale * (TftfNet.LockstepActive ? (1f / 30f) : (1f / 60f));",
@@ -1752,10 +1765,11 @@ def apply(assets: Path):
                "\t\t\t\tif (!mKeyboard.wasCanceled && (mKeyboard.active || mKeyboard.done) && (!string.IsNullOrEmpty(text2) || mTextEmpty))",
                "P_IME1b UIInput commit TouchScreenKeyboard on Done")
     # Resolve 9.2.0 / Netflix 3.0.1 projectile fire/explode alias moves via owner prefab name + proj_movemap.txt.
+    # Anchored on the LoadMove signature only; the resolve runs first in the body, before the game's own code.
     replace_in(main, "EB/MoveEditor/MoveSet.cs",
-               "\t\t\tif (moveInfo != null)\n\t\t\t{\n\t\t\t\tmoveInfo.DeserializeFromTextAsset();",
-               "\t\t\tif (moveInfo != null)\n\t\t\t{\n\t\t\t\tif (moveInfo._asset == null && !string.IsNullOrEmpty(moveInfo._name))\n\t\t\t\t{\n\t\t\t\t\tmoveInfo._asset = TftfResources.ResolveDonorMove(base.gameObject.name, moveInfo._name);\n\t\t\t\t}\n\t\t\t\tmoveInfo.DeserializeFromTextAsset();",
-               "P_PROJ1 MoveSet resolve donor projectile alias moves")
+               r"(\tpublic void LoadMove\(MoveInfo moveInfo\)\n\t\t\{\n)",
+               "\\1\t\t\tif (moveInfo != null && moveInfo._asset == null && !string.IsNullOrEmpty(moveInfo._name))\n\t\t\t{\n\t\t\t\tmoveInfo._asset = TftfResources.ResolveDonorMove(base.gameObject.name, moveInfo._name);\n\t\t\t}\n",
+               "P_PROJ1 MoveSet resolve donor projectile alias moves", regex=True)
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)
