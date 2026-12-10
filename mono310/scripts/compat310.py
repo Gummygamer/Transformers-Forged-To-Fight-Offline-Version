@@ -1721,6 +1721,27 @@ def apply(assets: Path):
                r"(\tpublic void Update\(\)\n\t\{\n)",
                "\\1\t\tif (_PlayerController != null) UpdateSmokeFx(_PlayerController.Attributes.NormalizedHealth);\n",
                "P_GFX3c CharacterDamage update smoke FX", regex=True)
+    # Native C# 120 FPS target frame rate and 60Hz offline combat simulation (preserves 30Hz P2P lockstep).
+    replace_in(main, "PerformanceManager.cs",
+               "Application.targetFrameRate = 60;",
+               "Application.targetFrameRate = 120;",
+               "P_FPS1a PerformanceManager 120 FPS")
+    replace_in(fp, "EB/Sparx/PerformanceManager.cs",
+               "Application.targetFrameRate = 60;",
+               "Application.targetFrameRate = 120;",
+               "P_FPS1b Sparx PerformanceManager 120 FPS")
+    replace_in(main, "TFormMatineeContainer.cs",
+               "\t\tApplication.targetFrameRate = 30;\n\t\tQualitySettings.vSyncCount = 2;\n\t\tUnityEngine.Time.fixedDeltaTime = 1f / 30f;",
+               "\t\tApplication.targetFrameRate = 120;\n\t\tQualitySettings.vSyncCount = 0;\n\t\tUnityEngine.Time.fixedDeltaTime = TftfNet.LockstepActive ? (1f / 30f) : (1f / 60f);",
+               "P_FPS1c TFormMatineeContainer 120 FPS / 60Hz offline sim")
+    replace_in(fp, "EB/Animation/Matinee/MatineeContainer.cs",
+               "\t\t\tApplication.targetFrameRate = 30;\n\t\t\tQualitySettings.vSyncCount = 2;",
+               "\t\t\tApplication.targetFrameRate = 120;\n\t\t\tQualitySettings.vSyncCount = 0;",
+               "P_FPS1d MatineeContainer 120 FPS")
+    replace_in(main, "Simulation.cs",
+               "\t\tfloat fixedDeltaTime = timeScale * (1f / 30f);",
+               "\t\tfloat fixedDeltaTime = timeScale * (TftfNet.LockstepActive ? (1f / 30f) : (1f / 60f));",
+               "P_FPS1e Simulation 60Hz offline combat")
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)
