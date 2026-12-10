@@ -1712,14 +1712,15 @@ def apply(assets: Path):
                "\tprivate bool _Disabled;\n",
                "\tprivate bool _Disabled;\n\n\tprivate int _smokeTier;\n\n\tprivate EB.MoveEditor.MoveInfo _activeSmokeMove;\n",
                "P_GFX3a CharacterDamage smoke FX fields")
+    # Smoke FX hooks anchor on the method signatures only; the game's own method bodies stay untouched and untracked.
     replace_in(main, "CharacterDamage.cs",
-               "\tpublic void OnDisable()\n\t{\n\t\tEB.Debug.Log(\"CharacterDamage: Disable\");\n\t\tReleaseTexture();\n\t\t_Disabled = true;\n\t}",
-               "\tprivate void ClearSmokeFx()\n\t{\n\t\tif (_activeSmokeMove != null && _PlayerController != null && _PlayerController.MoveSequencer != null)\n\t\t{\n\t\t\t_PlayerController.MoveSequencer.ExitMove(_activeSmokeMove._name);\n\t\t}\n\t\t_activeSmokeMove = null;\n\t\t_smokeTier = 0;\n\t}\n\n\tprivate void UpdateSmokeFx(float hp)\n\t{\n\t\tint tier = (hp <= 0f) ? 0 : (hp < 0.15f ? 3 : (hp < 0.35f ? 2 : (hp < 0.60f ? 1 : 0)));\n\t\tif (tier == _smokeTier) return;\n\t\tClearSmokeFx();\n\t\tif (tier == 0 || _PlayerController == null || _PlayerController.MoveSequencer == null) return;\n\t\tstring mvName = (tier == 3) ? \"move_core_damage_high\" : ((tier == 2) ? \"move_core_damage_mid\" : \"move_core_damage_low\");\n\t\tTextAsset ta = TftfResources.Load<TextAsset>(\"movedata92/\" + mvName);\n\t\tif (ta == null) return;\n\t\tEB.MoveEditor.MoveInfo mi = new EB.MoveEditor.MoveInfo(mvName, string.Empty, ta);\n\t\tmi.DeserializeFromTextAsset();\n\t\tmi.SetupPools();\n\t\tmi.InitOwner(_PlayerController.gameObject);\n\t\t_PlayerController.MoveSequencer.EnterMove(mi);\n\t\t_activeSmokeMove = mi;\n\t\t_smokeTier = tier;\n\t}\n\n\tpublic void OnDisable()\n\t{\n\t\tEB.Debug.Log(\"CharacterDamage: Disable\");\n\t\tClearSmokeFx();\n\t\tReleaseTexture();\n\t\t_Disabled = true;\n\t}",
-               "P_GFX3b CharacterDamage smoke FX methods")
+               r"(\tpublic void OnDisable\(\)\n\t\{\n)",
+               "\tprivate void ClearSmokeFx()\n\t{\n\t\tif (_activeSmokeMove != null && _PlayerController != null && _PlayerController.MoveSequencer != null)\n\t\t{\n\t\t\t_PlayerController.MoveSequencer.ExitMove(_activeSmokeMove._name);\n\t\t}\n\t\t_activeSmokeMove = null;\n\t\t_smokeTier = 0;\n\t}\n\n\tprivate void UpdateSmokeFx(float hp)\n\t{\n\t\tint tier = (hp <= 0f) ? 0 : (hp < 0.15f ? 3 : (hp < 0.35f ? 2 : (hp < 0.60f ? 1 : 0)));\n\t\tif (tier == _smokeTier) return;\n\t\tClearSmokeFx();\n\t\tif (tier == 0 || _PlayerController == null || _PlayerController.MoveSequencer == null) return;\n\t\tstring mvName = (tier == 3) ? \"move_core_damage_high\" : ((tier == 2) ? \"move_core_damage_mid\" : \"move_core_damage_low\");\n\t\tTextAsset ta = TftfResources.Load<TextAsset>(\"movedata92/\" + mvName);\n\t\tif (ta == null) return;\n\t\tEB.MoveEditor.MoveInfo mi = new EB.MoveEditor.MoveInfo(mvName, string.Empty, ta);\n\t\tmi.DeserializeFromTextAsset();\n\t\tmi.SetupPools();\n\t\tmi.InitOwner(_PlayerController.gameObject);\n\t\t_PlayerController.MoveSequencer.EnterMove(mi);\n\t\t_activeSmokeMove = mi;\n\t\t_smokeTier = tier;\n\t}\n\n\\1\t\tClearSmokeFx();\n",
+               "P_GFX3b CharacterDamage smoke FX methods", regex=True)
     replace_in(main, "CharacterDamage.cs",
-               "\tpublic void Update()\n\t{\n\t\tif (_Texture != null && _PlayerController != null)\n\t\t{\n\t\t\t_Texture.UpdateHealth(_PlayerController.Attributes.NormalizedHealth);\n\t\t}\n\t}",
-               "\tpublic void Update()\n\t{\n\t\tif (_PlayerController != null)\n\t\t{\n\t\t\tfloat hp = _PlayerController.Attributes.NormalizedHealth;\n\t\t\tif (_Texture != null) _Texture.UpdateHealth(hp);\n\t\t\tUpdateSmokeFx(hp);\n\t\t}\n\t}",
-               "P_GFX3c CharacterDamage update smoke FX")
+               r"(\tpublic void Update\(\)\n\t\{\n)",
+               "\\1\t\tif (_PlayerController != null) UpdateSmokeFx(_PlayerController.Attributes.NormalizedHealth);\n",
+               "P_GFX3c CharacterDamage update smoke FX", regex=True)
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)
