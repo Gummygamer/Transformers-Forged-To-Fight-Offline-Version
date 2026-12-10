@@ -58,7 +58,7 @@ namespace Tftf.Convert
 
         sealed class Entry { public string Path, File; public long PathId; }
 
-        public static byte[] Convert(IPlayerDataSource src, TreeDb db, ConvertStats stats, Action<string> log, string serverUrl = "http://127.0.0.1:8080")
+        public static byte[] Convert(IPlayerDataSource src, TreeDb db, ConvertStats stats, Action<string> log, string serverUrl = "http://127.0.0.1:8080", string apk92Path = null, string unityVersion = null)
         {
             log = log ?? (s => { });
             // ---- Resources path map
@@ -144,12 +144,25 @@ namespace Tftf.Convert
                     shaderName[key] = c.Path.Substring(c.Path.LastIndexOf('/') + 1);
             }
 
-            // Resources path -> declared shader name, for the game's loads of shader assets by path.
+            // On Android, extract dependency-free native 9.2.0 shaders from the user's 9.2.0 APK and embed them as cab-shaders92.
+            NativeShaderPack nativeShaders = null;
+            if (!string.IsNullOrEmpty(apk92Path) && SerializedFile.TargetPlatform == 13)
+            {
+                nativeShaders = NativeShaderExtractor.Extract(apk92Path, shaderName.Values);
+                if (nativeShaders != null) log("extracted " + nativeShaders.Count + " native 9.2.0 shaders");
+            }
+            string shaderExtPath = ("archive:/" + mainNode + "/" + NativeShaderPack.NodeName).ToLowerInvariant();
+
+            // Resources path -> declared shader name, for the game's loads of shader assets by path (omit native-injected shaders).
             var map = new StringBuilder();
             foreach (var c in container)
             {
                 string key = c.File + "|" + c.PathId, nm;
-                if (shaderName.TryGetValue(key, out nm) && !string.IsNullOrEmpty(nm)) map.Append(c.Path).Append('\t').Append(nm).Append('\n');
+                if (shaderName.TryGetValue(key, out nm) && !string.IsNullOrEmpty(nm))
+                {
+                    if (nativeShaders != null && nativeShaders.PidOf.ContainsKey(nm)) continue;
+                    map.Append(c.Path).Append('\t').Append(nm).Append('\n');
+                }
             }
             stats.ShaderMap = map.ToString();
 
@@ -223,7 +236,7 @@ namespace Tftf.Convert
                     }
                     kept.Add(o);
                     myDeps[o.PathId] = CollectDeps(sf, n, idOfName, o, db);
-                    if (o.ClassId == ClsMaterial) FixMaterial(sf, n, o, db, shaderName, stats, log);
+                    if (o.ClassId == ClsMaterial) FixMaterial(sf, n, o, db, shaderName, nativeShaders, shaderExtPath, stats, log);
                     else if (o.ClassId == ClsAudioClip) FixAudio(o, db, resPath, stats);
                     else if (o.ClassId == ClsTextAsset) FixEndpoint(o, db, serverUrl, stats);
                     else if (o.ClassId == ClsTexture2D) FixTexture(o, db, resBlob, resPath, stats);
@@ -248,6 +261,7 @@ namespace Tftf.Convert
             // ---- main node: AssetBundle object with the Resources container
             var idOf = new Dictionary<string, int>();
             for (int i = 0; i < names.Count; i++) idOf[names[i]] = i + 1;
+            int shaderMainFid = (nativeShaders != null && nativeShaders.Count > 0) ? (names.Count + 1) : 0;
             // Each asset's preload range lists everything it needs, dependencies first; the player loads a range
             // before the asset, which is what links behaviours to their scripts.
             var preload = new List<Ref>();
@@ -262,14 +276,23 @@ namespace Tftf.Convert
             var ab = new ByteWriter();
             ab.AlignedString("tftf/resources");
             ab.I32(preload.Count);                                           // m_PreloadTable
-            foreach (var pr in preload) { ab.I32(pr.File + 1); ab.I64(pr.Path); }
+            foreach (var pr in preload)
+            {
+                string snm; long npid;
+                if (shaderMainFid != 0 && shaderName.TryGetValue(names[pr.File] + "|" + pr.Path, out snm) && nativeShaders.PidOf.TryGetValue(snm, out npid))
+                { ab.I32(shaderMainFid); ab.I64(npid); }
+                else { ab.I32(pr.File + 1); ab.I64(pr.Path); }
+            }
             ab.I32(container.Count);
             for (int ci = 0; ci < container.Count; ci++)
             {
                 var c = container[ci];
                 ab.AlignedString(c.Path.ToLowerInvariant());
                 ab.I32(ranges[ci][0]); ab.I32(ranges[ci][1]);                // preloadIndex, preloadSize
-                ab.I32(idOf[c.File]); ab.I64(c.PathId);
+                string snm; long npid;
+                if (shaderMainFid != 0 && shaderName.TryGetValue(c.File + "|" + c.PathId, out snm) && nativeShaders.PidOf.TryGetValue(snm, out npid))
+                { ab.I32(shaderMainFid); ab.I64(npid); }
+                else { ab.I32(idOf[c.File]); ab.I64(c.PathId); }
             }
             ab.I32(0); ab.I32(0); ab.I32(0); ab.I64(0);                      // m_MainAsset
             ab.I32(1);                                                       // m_RuntimeCompatibility
@@ -282,9 +305,13 @@ namespace Tftf.Convert
             main.Objects.Add(new SerObject { PathId = 1, TypeId = ClsAssetBundle, ClassId = ClsAssetBundle, ScriptTypeIndex = -1, Data = ab.ToArray() });
             foreach (var n in names)
                 main.Externals.Add(new External { Path = ("archive:/" + mainNode + "/" + nodeOf[n]).ToLowerInvariant() });
+            if (shaderMainFid != 0)
+                main.Externals.Add(new External { Path = shaderExtPath });
 
             var all = new List<FsNode> { new FsNode { Name = mainNode, Data = main.Write(), Flags = 4 } };
             all.AddRange(fsNodes);
+            if (shaderMainFid != 0)
+                all.Add(new FsNode { Name = NativeShaderPack.NodeName, Data = nativeShaders.BuildSerializedFile(unityVersion), Flags = 4 });
             all.Add(new FsNode { Name = resNode, Data = resBlob.ToArray(), Flags = 0 });
             return UnityFsWriter.Write(all);
         }
@@ -347,7 +374,15 @@ namespace Tftf.Convert
             o.Data = w.ToArray();
         }
 
-        static void FixMaterial(SerializedFile sf, string file, SerObject o, TreeDb db, Dictionary<string, string> shaderName, ConvertStats stats, Action<string> log = null)
+        static int EnsureExternal(SerializedFile sf, string path)
+        {
+            for (int i = 0; i < sf.Externals.Count; i++)
+                if (string.Equals(sf.Externals[i].Path, path, StringComparison.OrdinalIgnoreCase)) return i + 1;
+            sf.Externals.Add(new External { Path = path });
+            return sf.Externals.Count;
+        }
+
+        static void FixMaterial(SerializedFile sf, string file, SerObject o, TreeDb db, Dictionary<string, string> shaderName, NativeShaderPack nativeShaders, string shaderExtPath, ConvertStats stats, Action<string> log = null)
         {
             var tree = db.Engine[ClsMaterial];
             int fid; long pid;
@@ -362,6 +397,21 @@ namespace Tftf.Convert
                 else { if (log != null) log("material without shader name: " + (TypeWalker.ReadString(tree, o.Data, "m_Name") ?? "?") + " -> " + owner + "|" + pid); return; }
             }
             if (log != null && (TypeWalker.ReadString(tree, o.Data, "m_Name") ?? "").IndexOf("health", StringComparison.OrdinalIgnoreCase) >= 0) log("health material: " + TypeWalker.ReadString(tree, o.Data, "m_Name") + " shader=" + nm);
+            long nativePid;
+            if (nativeShaders != null && nativeShaders.PidOf.TryGetValue(nm, out nativePid))
+            {
+                int extFid = EnsureExternal(sf, shaderExtPath);
+                int shStart, shEnd;
+                if (TypeWalker.FindRange(tree, o.Data, out shStart, out shEnd, "m_Shader"))
+                {
+                    var pw = new ByteWriter();
+                    pw.I32(extFid);
+                    pw.I64(nativePid);
+                    o.Data = TypeWalker.Replace(o.Data, shStart, shEnd, pw.ToArray());
+                    stats.Materials++;
+                    return;
+                }
+            }
             int s, e;
             TypeWalker.FindRange(tree, o.Data, out s, out e, "m_ShaderKeywords");
             string kw = new ByteReader(o.Data, s).AlignedString().Trim();
