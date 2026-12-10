@@ -494,9 +494,9 @@ public class TftfDiag : MonoBehaviour
 				if (m == null || m.shader == null) continue;
 				if (m.name.EndsWith("_swap")) continue;      // already a stand-in
 				string n = m.shader.name;
-				// the blob "contact shadow" quads under the feet and hips use an opaque white-on-black mask that the stand-in shader draws as
-				// cards; the TFTF sun light casts real shadows now, so these are switched off
-				if (n == "EB/Misc/ContactShadow") { if (r.enabled) r.enabled = false; continue; }
+				// the blob "contact shadow" quads under the feet and hips use an opaque white-on-black mask on Windows stand-in shaders;
+				// Android with native 9.2.0 shaders renders real ContactShadow cleanly.
+				if (Application.platform == RuntimePlatform.WindowsPlayer && n == "EB/Misc/ContactShadow") { if (r.enabled) r.enabled = false; continue; }
 				// Keep donor PBR only when this graphics API can run it. Android bundles can carry named
 				// shaders without a Windows/D3D variant; those must reach the textured fallback below.
 				if (n.StartsWith("Hidden/PBR") && m.shader.isSupported) continue;
@@ -1683,6 +1683,43 @@ def apply(assets: Path):
                "\t\t\t\tif (text.Equals(objectParents))",
                "\t\t\t\tif (text.Equals(objectParents, StringComparison.OrdinalIgnoreCase))",
                "P_SP3 MatineeActorTrack case-insensitive FixupEntity")
+    # Unlock LOD 2100 (9.2.0 PBR dual-light/clearcoat), real-time CharacterDamage, High shadows/audio, anisotropic ForceOn, and 3-tier low-HP smoke FX.
+    replace_in(main, "PerformanceInfo.cs",
+               "\t\t\tlod = 1500;",
+               "\t\t\tlod = 2100;",
+               "P_GFX1a PerformanceInfo LOD 2100")
+    replace_in(main, "PerformanceInfo.cs",
+               "\t\t\tanisotropic = eDEFAULT.ForceOff;",
+               "\t\t\tanisotropic = eDEFAULT.ForceOn;",
+               "P_GFX1b PerformanceInfo anisotropic ForceOn")
+    replace_in(main, "PerformanceInfo.cs",
+               "\t\t\tshadowQuality = eSHADOW_QUALITY.Med;",
+               "\t\t\tshadowQuality = eSHADOW_QUALITY.High;",
+               "P_GFX1c PerformanceInfo shadowQuality High")
+    replace_in(main, "PerformanceInfo.cs",
+               "\t\t\tdamageQuality = eDAMAGE_QUALITY.Off;",
+               "\t\t\tdamageQuality = eDAMAGE_QUALITY.On;",
+               "P_GFX1d PerformanceInfo CharacterDamage On")
+    replace_in(main, "PerformanceInfo.cs",
+               "\t\t\taudioQuality = eAUDIO_QUALITY.Med;",
+               "\t\t\taudioQuality = eAUDIO_QUALITY.High;",
+               "P_GFX1e PerformanceInfo audio High")
+    replace_in(main, "CharacterDamageManager.cs",
+               "\t\tif (!_ManagerConfig.Enabled || !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGB32))",
+               "\t\tif (!_ManagerConfig.Enabled || damageConfig == null || !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGB32))",
+               "P_GFX2 CharacterDamageManager null guard")
+    replace_in(main, "CharacterDamage.cs",
+               "\tprivate bool _Disabled;\n",
+               "\tprivate bool _Disabled;\n\n\tprivate int _smokeTier;\n\n\tprivate EB.MoveEditor.MoveInfo _activeSmokeMove;\n",
+               "P_GFX3a CharacterDamage smoke FX fields")
+    replace_in(main, "CharacterDamage.cs",
+               "\tpublic void OnDisable()\n\t{\n\t\tEB.Debug.Log(\"CharacterDamage: Disable\");\n\t\tReleaseTexture();\n\t\t_Disabled = true;\n\t}",
+               "\tprivate void ClearSmokeFx()\n\t{\n\t\tif (_activeSmokeMove != null && _PlayerController != null && _PlayerController.MoveSequencer != null)\n\t\t{\n\t\t\t_PlayerController.MoveSequencer.ExitMove(_activeSmokeMove._name);\n\t\t}\n\t\t_activeSmokeMove = null;\n\t\t_smokeTier = 0;\n\t}\n\n\tprivate void UpdateSmokeFx(float hp)\n\t{\n\t\tint tier = (hp <= 0f) ? 0 : (hp < 0.15f ? 3 : (hp < 0.35f ? 2 : (hp < 0.60f ? 1 : 0)));\n\t\tif (tier == _smokeTier) return;\n\t\tClearSmokeFx();\n\t\tif (tier == 0 || _PlayerController == null || _PlayerController.MoveSequencer == null) return;\n\t\tstring mvName = (tier == 3) ? \"move_core_damage_high\" : ((tier == 2) ? \"move_core_damage_mid\" : \"move_core_damage_low\");\n\t\tTextAsset ta = TftfResources.Load<TextAsset>(\"movedata92/\" + mvName);\n\t\tif (ta == null) return;\n\t\tEB.MoveEditor.MoveInfo mi = new EB.MoveEditor.MoveInfo(mvName, string.Empty, ta);\n\t\tmi.DeserializeFromTextAsset();\n\t\tmi.SetupPools();\n\t\tmi.InitOwner(_PlayerController.gameObject);\n\t\t_PlayerController.MoveSequencer.EnterMove(mi);\n\t\t_activeSmokeMove = mi;\n\t\t_smokeTier = tier;\n\t}\n\n\tpublic void OnDisable()\n\t{\n\t\tEB.Debug.Log(\"CharacterDamage: Disable\");\n\t\tClearSmokeFx();\n\t\tReleaseTexture();\n\t\t_Disabled = true;\n\t}",
+               "P_GFX3b CharacterDamage smoke FX methods")
+    replace_in(main, "CharacterDamage.cs",
+               "\tpublic void Update()\n\t{\n\t\tif (_Texture != null && _PlayerController != null)\n\t\t{\n\t\t\t_Texture.UpdateHealth(_PlayerController.Attributes.NormalizedHealth);\n\t\t}\n\t}",
+               "\tpublic void Update()\n\t{\n\t\tif (_PlayerController != null)\n\t\t{\n\t\t\tfloat hp = _PlayerController.Attributes.NormalizedHealth;\n\t\t\tif (_Texture != null) _Texture.UpdateHealth(hp);\n\t\t\tUpdateSmokeFx(hp);\n\t\t}\n\t}",
+               "P_GFX3c CharacterDamage update smoke FX")
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)

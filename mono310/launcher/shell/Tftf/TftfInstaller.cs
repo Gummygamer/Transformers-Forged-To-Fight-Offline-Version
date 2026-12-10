@@ -38,7 +38,7 @@ public static class TftfInstaller
     public const int Version = 10;                                    // Netflix 3.0.1 bots (Chromia, Dead End) added
     const int BundlePlatform = 19;     // StandaloneWindows64: the player refuses the APKs' bundles stamped for Android
 #else
-    public const int Version = 7;                                     // Netflix 3.0.1 bots (Chromia, Dead End) added
+    public const int Version = 8;                                     // native 9.2.0 shaders extracted into resources.bundle
     const int BundlePlatform = 0;      // phone: the APKs' bundles already match the player
 #endif
     public static volatile string Status = "";
@@ -118,7 +118,8 @@ public static class TftfInstaller
 
             Step("Converting game data", 0.2f);
             var stats = new ConvertStats();
-            var bundle = PlayerDataConverter.Convert(new ZipDataSource(z310), TreeDb.Load(treesBin), stats, s => { });
+            string nativeShaderApk = BundlePlatform == 0 ? apk92 : null;
+            var bundle = PlayerDataConverter.Convert(new ZipDataSource(z310), TreeDb.Load(treesBin), stats, s => { }, apk92Path: nativeShaderApk, unityVersion: UnityEngine.Application.unityVersion);
             File.WriteAllBytes(Path.Combine(root, "resources.bundle.tmp"), bundle);
             ReplaceFile(Path.Combine(root, "resources.bundle.tmp"), Path.Combine(root, "resources.bundle"));
             File.WriteAllText(Path.Combine(root, "shadermap.txt"), stats.ShaderMap);
