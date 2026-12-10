@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.1](#11)
 - [1.0](#10)
 - [0.18](#018)
 - [0.17.1](#0171)
@@ -35,6 +36,28 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.1
+
+**New**
+
+- Fights use the 9.2.0 release's own compiled shaders on Android, taken from your 9.2.0 APK during install.
+- Battle damage shows on fighters as they lose health, with smoke at low health.
+- Higher default graphics settings: more detailed shaders, high shadows and anisotropic filtering.
+- Offline fights simulate at 60 Hz and the game targets 120 FPS on phones with fast displays. Online arena fights
+  keep the 30 Hz lockstep.
+- Nicknames can use any letters, including Chinese, Japanese and Korean.
+
+**Fixed**
+
+- Projectiles and explosions of the 9.2.0 and Netflix 3.0.1 bots (bullets, blasts, special shots) are visible again.
+- Text typed with the Android keyboard is no longer lost when you press Done.
+- SP3 special moves pick the right actor regardless of letter case, and the HUD fade and glow shaders render.
+- Missing EBG/UI shaders are completed, and placeholder Lambert shaders are no longer exported.
+
+**Changed**
+
+- Existing Android installs convert the game data once more on first start.
 
 ## 1.0
 
