@@ -68,6 +68,7 @@ public class TftfBootstrap : MonoBehaviour
             if (mreq.assetBundle != null) TftfResources.MountDonorMoves(mreq.assetBundle);
             else Debug.LogError("[TFTF] donor moves failed to load: " + movesName);
         }
+        TftfResources.MountProjectileMoveMap(Path.Combine(dir, "proj_movemap.txt"));
         TftfResources.FixMaterialShaders(bundle);
         var fixer = new GameObject("TftfMaterialFixer");
         DontDestroyOnLoad(fixer);
