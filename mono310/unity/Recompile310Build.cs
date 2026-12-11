@@ -252,6 +252,16 @@ public static class Recompile310Build
         plist.root.SetBoolean("LSSupportsOpeningDocumentsInPlace", true);
         plist.root.SetBoolean("UIRequiresFullScreen", true);
         plist.WriteToFile(plistPath);
+        // The Linux build (launcher/shell/ios/xcbuild_lite.py) cannot compile storyboards: it uses the UILaunchScreen Info.plist
+        // key instead of UILaunchStoryboardName. The trampoline asserts that a launch storyboard/xib exists (abort at start);
+        // without one it can simply show an empty splash. With Xcode the storyboard is still there and nothing changes.
+        string splash = System.IO.Path.Combine(path, "Classes/UI/SplashScreen.mm");
+        string src = System.IO.File.ReadAllText(splash);
+        string patched = src.Replace("assert(launchScreen != nil && @\"UILaunchStoryboardName key is missing from info.plist\");", "")
+                            .Replace("NSAssert(NO, @\"no storyboard/xib was provided.\");", "");
+        if (patched == src || patched.Contains("UILaunchStoryboardName key is missing") || patched.Contains("no storyboard/xib was provided"))
+            throw new System.InvalidOperationException("SplashScreen.mm launch-storyboard asserts not found: update the iOS post-process");
+        System.IO.File.WriteAllText(splash, patched);
         Debug.Log("3.1.0 iOS project post-processed: " + path);
     }
 #endif

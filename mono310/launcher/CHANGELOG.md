@@ -51,6 +51,8 @@
 
 **Fixed**
 
+- iOS: the app no longer closes right after opening (Unity's splash screen required a launch storyboard, which the
+  Linux build cannot compile).
 - iOS: the first-run screen could not read its own data files (streaming asset paths need `file://` there).
 - iOS: system frameworks other than the core ones are weak-linked, so a framework missing from a newer iOS no longer
   stops the app from starting.
