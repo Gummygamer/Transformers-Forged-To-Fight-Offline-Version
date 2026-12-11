@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.1.1](#111)
 - [1.1](#11)
 - [1.0](#10)
 - [0.18](#018)
@@ -36,6 +37,23 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.1.1
+
+**New**
+
+- iOS build for iPhone and iPad (arm64, iOS 12 or later), made from the same Android game files: pick the 3.1.0 and
+  9.2.0 APKs and the Netflix 3.0.1 package with the Files picker. Fighters and maps draw with the stand-in shaders (the
+  iOS player has no OpenGL ES). After the install the app closes; open it again to play. See
+  [`shell/ios/README.md`](shell/ios/README.md).
+- On iOS, `tftf/player.log` and `tftf/crash.log` in the app's folder (visible in the Files app) record each run for bug
+  reports.
+
+**Fixed**
+
+- iOS: the first-run screen could not read its own data files (streaming asset paths need `file://` there).
+- iOS: system frameworks other than the core ones are weak-linked, so a framework missing from a newer iOS no longer
+  stops the app from starting.
 
 ## 1.1
 

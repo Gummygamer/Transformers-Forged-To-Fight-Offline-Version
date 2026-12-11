@@ -39,6 +39,29 @@ public class TftfBootstrap : MonoBehaviour
 #endif
     }
 
+#if UNITY_IOS && !UNITY_EDITOR
+    // iOS keeps no player log a player can reach: write it next to the game data (visible in the Files app) for bug reports.
+    static readonly object _logLock = new object();
+    static void StartLogFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path) && new FileInfo(path).Length > (4 << 20)) File.Delete(path);
+            var w = new StreamWriter(path, false) { AutoFlush = true };
+            w.WriteLine("[TFTF] launcher " + TftfLauncher.LauncherVersion + " " + SystemInfo.deviceModel + " " + SystemInfo.operatingSystem + " " + SystemInfo.graphicsDeviceType);
+            Application.logMessageReceivedThreaded += (msg, stack, type) =>
+            {
+                lock (_logLock)
+                {
+                    try { w.WriteLine(System.DateTime.Now.ToString("HH:mm:ss.fff") + " " + type + " " + msg); if (type == LogType.Exception || type == LogType.Error) w.WriteLine(stack); }
+                    catch { }
+                }
+            };
+        }
+        catch (System.Exception e) { Debug.LogWarning("[TFTF] no log file: " + e.Message); }
+    }
+#endif
+
     IEnumerator Start()
     {
 #if TFTF_VR
@@ -46,6 +69,9 @@ public class TftfBootstrap : MonoBehaviour
 #endif
         string dir = Path.Combine(Application.persistentDataPath, "tftf");
         Directory.CreateDirectory(dir);
+#if UNITY_IOS && !UNITY_EDITOR
+        StartLogFile(Path.Combine(dir, "player.log"));
+#endif
         if (!TftfInstaller.IsInstalled(dir))
         {
             var launcher = TftfLauncher.Create(dir);

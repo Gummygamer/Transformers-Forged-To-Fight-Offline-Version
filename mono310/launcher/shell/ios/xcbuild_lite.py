@@ -167,6 +167,7 @@ def expand(value, env, depth=0):
 
 
 # ---------------------------------------------------------------- build
+CORE_FRAMEWORKS = {"Foundation", "UIKit", "CoreFoundation", "QuartzCore", "CoreGraphics", "Metal", "libiconv.2"}
 LANG = {".c": "c", ".m": "objective-c", ".mm": "objective-c++", ".cpp": "c++", ".cc": "c++", ".cxx": "c++"}
 
 
@@ -309,7 +310,10 @@ class Builder:
     def link_inputs(self, t, s, env):
         libs, fws = [], []
         for ref_id, ref, bset in self.p.phase_files(t, "PBXFrameworksBuildPhase"):
-            weak = "Weak" in bset.get("ATTRIBUTES", [])
+            # Weak-link every system framework except the core ones: a framework a later iOS drops (Unity 2020 links
+            # OpenAL, GameKit, AVKit...) then fails only when used, instead of stopping dyld before the app starts.
+            nm0 = Path(ref.get("path", ref.get("name", ""))).stem
+            weak = "Weak" in bset.get("ATTRIBUTES", []) or (ref.get("sourceTree") == "SDKROOT" and nm0 not in CORE_FRAMEWORKS)
             nm = ref.get("path", ref.get("name", ""))
             tree = ref.get("sourceTree")
             if nm.endswith(".framework"):

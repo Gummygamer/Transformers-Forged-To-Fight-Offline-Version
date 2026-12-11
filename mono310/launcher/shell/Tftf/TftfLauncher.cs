@@ -8,7 +8,7 @@ using UnityEngine.Networking;
 
 public sealed class TftfLauncher : MonoBehaviour
 {
-    public const string LauncherVersion = "1.1";   // the launcher's own version; the game inside stays 3.1.0
+    public const string LauncherVersion = "1.1.1";   // the launcher's own version; the game inside stays 3.1.0
 #if UNITY_STANDALONE_WIN
     const string DeviceName = "PC";
 #elif UNITY_IOS
@@ -89,6 +89,8 @@ public sealed class TftfLauncher : MonoBehaviour
     {
 #if UNITY_STANDALONE_WIN
         return "file:///" + Path.Combine(Application.streamingAssetsPath, name).Replace('\\', '/');
+#elif UNITY_IOS
+        return new System.Uri(Application.streamingAssetsPath + "/" + name).AbsoluteUri;     // iOS needs file:// (Data/Raw is a folder)
 #else
         return Application.streamingAssetsPath + "/" + name;
 #endif

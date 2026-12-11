@@ -1,9 +1,15 @@
 // Newly authored. iOS side of the first-run screen (TftfLauncher.cs / TftfBootstrap.cs, [DllImport("__Internal")]):
 // the system document picker for the game files, free space, and the end of the first install (iOS apps cannot
-// start themselves again, so the player is asked to reopen the app).
+// start themselves again, so the player is asked to reopen the app). Also a crash log in Documents/tftf/crash.log.
 #import <UIKit/UIKit.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <exception>
 
 extern UIViewController* UnityGetGLViewController(void);
 
@@ -62,6 +68,90 @@ static char* HeapString(NSString* s)
 {
     const char* u = (s ?: @"").UTF8String;
     return strdup(u ? u : "");      // the IL2CPP marshaller frees returned strings
+}
+
+// ---- crash log: Documents/tftf/crash.log (Files app), for reports from players who have no Mac or Xcode.
+// Installed when the framework loads, before the engine starts; a later handler (the engine's) replaces it.
+static char s_crashPath[1024];
+static struct sigaction s_prev[32];
+
+static void CrashWrite(int fd, const char* s) { if (s) write(fd, s, strlen(s)); }
+
+static void CrashHex(int fd, uintptr_t v)
+{
+    char b[19] = "0x"; int i = 18; b[i] = 0;
+    for (int n = 0; n < 16; n++) { b[--i] = "0123456789abcdef"[v & 15]; v >>= 4; }
+    write(fd, b, 18);
+}
+
+static void CrashTrace(int fd)
+{
+    void* frames[64];
+    int n = backtrace(frames, 64);
+    for (int i = 0; i < n; i++)
+    {
+        Dl_info info;
+        CrashHex(fd, (uintptr_t)frames[i]);
+        if (dladdr(frames[i], &info) && info.dli_fname)
+        {
+            const char* slash = strrchr(info.dli_fname, '/');
+            CrashWrite(fd, " "); CrashWrite(fd, slash ? slash + 1 : info.dli_fname);
+            CrashWrite(fd, " +"); CrashHex(fd, (uintptr_t)frames[i] - (uintptr_t)info.dli_fbase);
+            if (info.dli_sname) { CrashWrite(fd, " "); CrashWrite(fd, info.dli_sname); }
+        }
+        CrashWrite(fd, "\n");
+    }
+}
+
+static void CrashSignal(int sig, siginfo_t* si, void* ctx)
+{
+    int fd = open(s_crashPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0)
+    {
+        CrashWrite(fd, "signal "); char num[4] = { (char)('0' + sig / 10), (char)('0' + sig % 10), '\n', 0 }; CrashWrite(fd, num);
+        CrashWrite(fd, "fault address "); CrashHex(fd, (uintptr_t)(si ? si->si_addr : 0)); CrashWrite(fd, "\n");
+        CrashTrace(fd);
+        close(fd);
+    }
+    sigaction(sig, &s_prev[sig], NULL);     // let the previous handler or the system crash report run
+    raise(sig);
+}
+
+static void CrashException(NSException* e)
+{
+    NSString* s = [NSString stringWithFormat:@"uncaught %@: %@\n%@\n", e.name, e.reason, [e.callStackSymbols componentsJoinedByString:@"\n"]];
+    int fd = open(s_crashPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) { CrashWrite(fd, s.UTF8String); close(fd); }
+}
+
+static void CrashTerminate()
+{
+    int fd = open(s_crashPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) { CrashWrite(fd, "std::terminate\n"); CrashTrace(fd); close(fd); }
+    abort();
+}
+
+__attribute__((constructor)) static void TftfCrashLogInstall(void)
+{
+    NSString* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    if (docs == nil) return;
+    NSString* dir = [docs stringByAppendingPathComponent:@"tftf"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString* path = [dir stringByAppendingPathComponent:@"crash.log"];
+    strlcpy(s_crashPath, path.fileSystemRepresentation, sizeof(s_crashPath));
+    // mark each start, so the log shows how far the last run got
+    NSString* head = [NSString stringWithFormat:@"--- start %@ (iOS %@)\n", [NSDate date], [UIDevice currentDevice].systemVersion];
+    int fd = open(s_crashPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) { CrashWrite(fd, head.UTF8String); close(fd); }
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = CrashSignal;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    static const int sigs[] = { SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGFPE, SIGTRAP };
+    for (int sig : sigs)
+        sigaction(sig, &sa, &s_prev[sig]);
+    NSSetUncaughtExceptionHandler(CrashException);
+    std::set_terminate(CrashTerminate);
 }
 
 extern "C" {
