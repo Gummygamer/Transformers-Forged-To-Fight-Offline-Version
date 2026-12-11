@@ -55,6 +55,8 @@
   Linux build cannot compile).
 - iOS: crashes right after the Unity splash screen (the Linux build compiled the game's generated code with an aliasing
   optimisation that Unity's own toolchain turns off).
+- iOS: black screen after the Unity logo: the game server stopped at once because it tried to run shell commands, which
+  iOS does not allow (`TFTF_NO_SHELL`).
 - iOS: the first-run screen could not read its own data files (streaming asset paths need `file://` there).
 - iOS: system frameworks other than the core ones are weak-linked, so a framework missing from a newer iOS no longer
   stops the app from starting.

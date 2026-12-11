@@ -72,7 +72,7 @@ public static class TftfServer
 #if UNITY_IOS && !UNITY_EDITOR
         if (process == null)     // the interpreter lives as long as the app (it cannot be stopped from outside)
         {
-            string env = "HTTP_PORT=" + Port + "\nLEGIBLE_BIND=127.0.0.1\nTFTF_TUTORIAL_BLOCKLIST=\nTFTF_ODR_DIR=" + Path.Combine(root, "odr") + "\n";
+            string env = "HTTP_PORT=" + Port + "\nTFTF_NO_SHELL=1\nLEGIBLE_BIND=127.0.0.1\nTFTF_TUTORIAL_BLOCKLIST=\nTFTF_ODR_DIR=" + Path.Combine(root, "odr") + "\n";
             process = new System.Threading.Thread(() =>
             {
                 int code = tftf_legible_run(root, "Server/run_local.lbl", log, env);
