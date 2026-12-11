@@ -494,9 +494,9 @@ public class TftfDiag : MonoBehaviour
 				if (m == null || m.shader == null) continue;
 				if (m.name.EndsWith("_swap")) continue;      // already a stand-in
 				string n = m.shader.name;
-				// the blob "contact shadow" quads under the feet and hips use an opaque white-on-black mask on Windows stand-in shaders;
+				// the blob "contact shadow" quads under the feet and hips use an opaque white-on-black mask on Windows/iOS stand-in shaders;
 				// Android with native 9.2.0 shaders renders real ContactShadow cleanly.
-				if (Application.platform == RuntimePlatform.WindowsPlayer && n == "EB/Misc/ContactShadow") { if (r.enabled) r.enabled = false; continue; }
+				if ((Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.IPhonePlayer) && n == "EB/Misc/ContactShadow") { if (r.enabled) r.enabled = false; continue; }
 				// Keep donor PBR only when this graphics API can run it. Android bundles can carry named
 				// shaders without a Windows/D3D variant; those must reach the textured fallback below.
 				if (n.StartsWith("Hidden/PBR") && m.shader.isSupported) continue;
@@ -884,8 +884,8 @@ public class TftfBloom : MonoBehaviour
 {
 	// Windows on Direct3D draws the donor materials with the authored stand-ins, which write emission masks: do not bloom every
 	// bright surface. The donor shaders themselves (Android, and Windows on OpenGL Core) do not write the mask.
-	public static readonly bool AuthoredMasks = Application.platform == RuntimePlatform.WindowsPlayer
-		&& SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.OpenGLCore;
+	public static readonly bool AuthoredMasks = Application.platform == RuntimePlatform.IPhonePlayer      // Metal: stand-ins only
+		|| (Application.platform == RuntimePlatform.WindowsPlayer && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.OpenGLCore);
 	public static float Amount = AuthoredMasks ? 0.6f : 0f, Threshold = 0.88f, ThresholdGain = AuthoredMasks ? 0f : 0.35f;
 	private static Material _mat;
 	private static bool _logged;

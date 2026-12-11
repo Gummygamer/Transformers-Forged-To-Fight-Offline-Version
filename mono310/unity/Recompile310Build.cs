@@ -175,6 +175,87 @@ public static class Recompile310Build
         EditorApplication.Exit(0);
     }
 
+    // iOS (arm64, IL2CPP, Metal) Xcode project of the assetless launcher shell (TFTF_SHELL=1). The project is compiled
+    // either by Xcode or, on Linux, by launcher/shell/ios/build_ipa.sh. Output: the Xcode project folder (TFTF_310_OUTPUT).
+    public static void BuildIOS()
+    {
+        if (System.Environment.GetEnvironmentVariable("TFTF_SHELL") != "1")
+            throw new System.InvalidOperationException("The iOS build is only supported with TFTF_SHELL=1.");
+        if (System.Environment.GetEnvironmentVariable("TFTF_310_NO_INCLUDE") != "1") IncludeShaders();
+        Physics.autoSyncTransforms = true;
+        PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "unicronslair.bigrobot");
+        PlayerSettings.bundleVersion = "3.1.0";
+        PlayerSettings.iOS.buildNumber = "822754";
+        PlayerSettings.productName = "Transformers Forged to Fight Revival";
+        PlayerSettings.companyName = "Unicron's Lair";
+        PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
+        PlayerSettings.SetArchitecture(BuildTargetGroup.iOS, 1);                 // arm64
+        PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.iOS, ManagedStrippingLevel.Disabled);   // see BuildAndroid
+        PlayerSettings.stripEngineCode = false;
+        PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
+        PlayerSettings.iOS.targetOSVersionString = "12.0";
+        PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneAndiPad;
+        PlayerSettings.iOS.appleEnableAutomaticSigning = false;
+        PlayerSettings.iOS.allowHTTPDownload = true;                             // the game talks plain HTTP to its in-app servers
+        PlayerSettings.iOS.requiresFullScreen = true;
+        PlayerSettings.iOS.hideHomeButton = false;
+        // Metal is the only graphics API of the 2020.3 iOS player: the donor bundles' GLES3 programs cannot run there, so the
+        // fighters and boards draw with the authored stand-ins (TFTF/PbrLite and friends), as the Windows Direct3D build does.
+        PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false);
+        PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS, new[] { UnityEngine.Rendering.GraphicsDeviceType.Metal });
+        const string iconPath = "Assets/Icons/revival-icon.png";
+        if (System.IO.File.Exists(iconPath))
+        {
+            AssetDatabase.ImportAsset(iconPath);
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(iconPath);
+            var sizes = PlayerSettings.GetIconSizesForTargetGroup(BuildTargetGroup.iOS, IconKind.Application);
+            var icons = new Texture2D[sizes.Length];
+            for (int i = 0; i < icons.Length; i++) icons[i] = icon;
+            PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.iOS, icons, IconKind.Application);
+        }
+        var options = new BuildPlayerOptions
+        {
+            scenes = new[] { CreateBootstrapScene() },
+            locationPathName = System.Environment.GetEnvironmentVariable("TFTF_310_OUTPUT"),
+            target = BuildTarget.iOS,
+            options = BuildOptions.None
+        };
+        if (string.IsNullOrEmpty(options.locationPathName))
+            throw new System.InvalidOperationException("TFTF_310_OUTPUT is required.");
+        BuildReport report = BuildPipeline.BuildPlayer(options);
+        Debug.Log("3.1.0 iOS build: " + report.summary.result + " (" + report.summary.totalSize + " bytes)");
+        if (report.summary.result != BuildResult.Succeeded)
+            throw new System.InvalidOperationException("iOS build failed: " + report.summary.result);
+        EditorApplication.Exit(0);
+    }
+
+#if UNITY_IOS
+    // Xcode project additions for the shell: the game's native stand-ins are linked into the app (TftfStubs.c), so its
+    // DllImports of those libraries must bind statically; the Legible library needs Security (random numbers); players
+    // copy their APKs in with the Files app as an alternative to the picker.
+    [UnityEditor.Callbacks.PostProcessBuild(100)]
+    public static void OnPostprocessIOS(BuildTarget target, string path)
+    {
+        if (target != BuildTarget.iOS || System.Environment.GetEnvironmentVariable("TFTF_SHELL") != "1") return;
+        string projPath = UnityEditor.iOS.Xcode.PBXProject.GetPBXProjectPath(path);
+        var proj = new UnityEditor.iOS.Xcode.PBXProject();
+        proj.ReadFromFile(projPath);
+        string fw = proj.GetUnityFrameworkTargetGuid();
+        foreach (var lib in new[] { "android_signal", "apkprotect", "enetlib" })
+            proj.AddBuildProperty(fw, "GCC_PREPROCESSOR_DEFINITIONS", "FORCE_PINVOKE_" + lib + "_INTERNAL=1");
+        proj.AddFrameworkToProject(fw, "Security.framework", false);
+        proj.WriteToFile(projPath);
+        string plistPath = System.IO.Path.Combine(path, "Info.plist");
+        var plist = new UnityEditor.iOS.Xcode.PlistDocument();
+        plist.ReadFromFile(plistPath);
+        plist.root.SetBoolean("UIFileSharingEnabled", true);
+        plist.root.SetBoolean("LSSupportsOpeningDocumentsInPlace", true);
+        plist.root.SetBoolean("UIRequiresFullScreen", true);
+        plist.WriteToFile(plistPath);
+        Debug.Log("3.1.0 iOS project post-processed: " + path);
+    }
+#endif
+
     // Compile the player scripts only (seconds) so the managed DLLs can be
     // injected into an existing APK; see tools/fast_patch_managed.py.
     public static void CompileScriptsOnly()

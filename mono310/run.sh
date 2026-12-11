@@ -1,6 +1,6 @@
 #!/bin/bash
 # 3.1.0 Unity-2020 recompile driver. See README.md. Usage: mono310/run.sh <step> [args]
-#   doctor | rip | decompile | assemble | assets | compile | build | finalize | wad | fast | treedb | all
+#   doctor | rip | decompile | assemble | assets | compile | build | finalize | wad | fast | treedb | iosbuild | ipa | all
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/config.sh"
 S="$MONO310_DIR/scripts"
@@ -163,6 +163,23 @@ step_winpackage() {  # add legible.exe (TFTF_LEGIBLE_WIN) and zip the Windows bu
   echo "$out"
 }
 
+step_iosbuild() {  # Xcode project of the assetless shell for iOS (needs the Unity iOS Build Support module); output: $PROJECT/ios-xcode
+  [ "${TFTF_SHELL:-}" = 1 ] && [ "$TFTF_TARGET" = ios ] || die "the iOS build needs TFTF_SHELL=1 TFTF_TARGET=ios"
+  local log="${1:-unity-ios-build.log}"
+  [ -d "$UNITY_2020_ROOT/Editor/Data/PlaybackEngines/iOSSupport" ] || die "missing Unity iOSSupport module under $UNITY_2020_ROOT"
+  rm -rf "$PROJECT/ios-xcode" 2>/dev/null || true
+  unity_run -e TFTF_310_OUTPUT="/workspace/project/ios-xcode" -e TFTF_SHELL=1 -- \
+    -batchmode -nographics -projectPath /workspace/project -buildTarget iOS \
+    -executeMethod Recompile310Build.BuildIOS -logFile "/workspace/project/$log" || true
+  grep -n "iOS build:" "$PROJECT/$log" | tail -1
+  grep -q "iOS build: Succeeded" "$PROJECT/$log" || die "Unity iOS build failed; see $PROJECT/$log"
+}
+
+step_ipa() {  # compile the Xcode project on this machine (clang + lld + an iPhoneOS SDK) and package $OUT_APK (.ipa)
+  [ "$TFTF_TARGET" = ios ] || die "the ipa step needs TFTF_TARGET=ios"
+  "$MONO310_DIR/launcher/shell/ios/build_ipa.sh" "$PROJECT/ios-xcode" "$OUT_APK"
+}
+
 step_fast() {  # script-only iteration: assemble, compile, inject DLLs, optional install
   step_assemble; step_compile unity-scripts-fast.log
   python3 "$REPO_DIR/tools/fast_patch_managed.py" "$OUT_APK" "$PROJECT/scripts-out" "$OUT_APK.fast" ${TFTF_SHELL:+--assets-dir "$PROJECT/Assets/StreamingAssets"}
@@ -174,7 +191,7 @@ step=${1:-}; shift || true
 case "$step" in
   doctor) step_doctor ;;  rip) step_rip ;;  decompile) step_decompile ;;  assets) step_assets ;;
   assemble) step_assemble ;;  compile) step_compile "$@" ;;  build) step_build "$@" ;;
-  finalize) step_finalize ;;  winbuild) step_winbuild "$@" ;;  winpackage) step_winpackage ;;  wad) step_wad "$@" ;;  fast) step_fast "$@" ;;  treedb) step_treedb ;;
+  finalize) step_finalize ;;  iosbuild) step_iosbuild "$@" ;;  ipa) step_ipa ;;  winbuild) step_winbuild "$@" ;;  winpackage) step_winpackage ;;  wad) step_wad "$@" ;;  fast) step_fast "$@" ;;  treedb) step_treedb ;;
   all) step_doctor; step_rip; step_decompile; step_assemble; step_assets; step_compile; step_build; step_finalize
        [ -f "$TFTF_92_APK" ] && step_wad || echo "skipping WAD (no 9.2.0 APK)"
        echo "done: $OUT_APK" ;;

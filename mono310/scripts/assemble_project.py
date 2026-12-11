@@ -132,8 +132,12 @@ def main():
     act = REPO / "tools/unity/android-plugin/com/explodingbarrel/Activity.java"
     (android / "com/explodingbarrel").mkdir(parents=True, exist_ok=True)
     shutil.copy(act, android / "com/explodingbarrel/Activity.java")
+    shutil.rmtree(A / "Plugins/iOS", ignore_errors=True)
     if os.environ.get("TFTF_SHELL") == "1" and os.environ.get("TFTF_TARGET") == "windows":
         shutil.rmtree(android, ignore_errors=True)   # PC player: no Android manifest, Java or native stand-ins
+    elif os.environ.get("TFTF_SHELL") == "1" and os.environ.get("TFTF_TARGET") == "ios":
+        shutil.rmtree(android, ignore_errors=True)
+        ios_plugins(A / "Plugins/iOS")
     elif os.environ.get("TFTF_SHELL") == "1":
         # The shell carries no code or manifest of the original app: authored manifest and Java stand-ins instead.
         shutil.copytree(REPO / "mono310/launcher/shell/android", android, dirs_exist_ok=True,
@@ -215,6 +219,21 @@ def main():
         package_server(A)
 
 
+def ios_plugins(ios):
+    """Shell for iOS: the picker/alert glue, the game's native stand-ins compiled into the app and the Legible interpreter
+    as a static library (TFTF_LEGIBLE_IOS, built by launcher/shell/ios/build_legible.sh)."""
+    lib = os.environ.get("TFTF_LEGIBLE_IOS", "")
+    if not lib or not Path(lib).is_file():
+        raise SystemExit("TFTF_LEGIBLE_IOS (liblegible_ios.a from mono310/launcher/shell/ios/build_legible.sh) is required for TFTF_TARGET=ios")
+    ios.mkdir(parents=True, exist_ok=True)
+    shell = REPO / "mono310/launcher/shell"
+    shutil.copy(shell / "ios/TftfIos.mm", ios / "TftfIos.mm")
+    stubs = (shell / "android/native/stubs.c").read_text()
+    (ios / "TftfStubs.c").write_text("/* Generated from launcher/shell/android/native/stubs.c: all three stand-in libraries in one file. */\n"
+                                     "#define LIB_ANDROID_SIGNAL 1\n#define LIB_APKPROTECT 1\n#define LIB_ENETLIB 1\n" + stubs)
+    shutil.copy(lib, ios / "liblegible_ios.a")
+
+
 def write_build_config(path):
     """Shell only: the build's TftfBuildConfig from environment variables (the checked-in copy is empty)."""
     bootstrap = os.environ.get("TFTF_P2P_BOOTSTRAP", "").strip()
@@ -263,8 +282,8 @@ def package_server(A):
     shutil.copy(REPO / "mono310/launcher/shell/android/icon/icon-512.png", A / "Icons/revival-icon.png")   # app icon (set by the build script)
     # Type-tree database the on-phone converter needs (generated locally by launcher/convert/export_tree_db.py).
     shutil.copy(os.environ["TFTF_TREES_BIN"], sa / "trees.bin")
-    if os.environ.get("TFTF_TARGET") == "windows":
-        return   # legible.exe goes next to the player executable (mono310/winbuild.ps1)
+    if os.environ.get("TFTF_TARGET") in ("windows", "ios"):
+        return   # legible.exe goes next to the player executable (mono310/winbuild.ps1); iOS links liblegible_ios.a (ios_plugins)
     abi = os.environ["TFTF_ANDROID_ABI"]
     legible_var = "TFTF_LEGIBLE_ARM64" if abi == "arm64-v8a" else "TFTF_LEGIBLE_ARMV7"
     if not os.environ.get(legible_var):

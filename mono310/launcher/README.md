@@ -70,6 +70,9 @@ Online Arena fights between two players (relay server, lockstep netcode, the in-
 [`ONLINE_PVP.md`](ONLINE_PVP.md). Online alliances, chat and alliance missions are described in
 [`ONLINE_SOCIAL.md`](ONLINE_SOCIAL.md).
 
+An iOS build (iPhone and iPad, made on Linux; it takes the same Android game files) is described in
+[`shell/ios/README.md`](shell/ios/README.md).
+
 A Meta Quest VR variant (`TFTF_VR=1`: the game on a big screen in a VR room, fights in stereo) is described in
 [`QUEST_VR.md`](QUEST_VR.md). It is built but not yet run on a headset.
 
@@ -79,6 +82,7 @@ A Meta Quest VR variant (`TFTF_VR=1`: the game on a big screen in a VR room, fig
 |---|---|
 | `shell/Tftf/` | the code that runs on the phone: first-run screen, installer, converter, ODR builder, servers, online Arena connection |
 | `shell/TftfMain/` | phone code that uses the game's types (compiled into Assembly-CSharp): the online Arena glue |
+| `shell/ios/` | the iOS build: in-app Legible library, document picker, the Linux Xcode-project builder |
 | `shell/android/` | authored manifest, Java and native stand-ins for the original app's plugin classes, and the launcher icon |
 | `shell/android/icon/` | `revival-icon.svg` (the logo: a simplified, smiling orange Unicron head with sunglasses, newly drawn) and `make_icon.py`, which renders it with `cairosvg` (`pip install cairosvg`) into the committed `icon-512.png`; the build script sets it as the app icon through the player settings, so building the APK does not need the renderer |
 | `shell/ConvertTool/` | PC harness for the converter and the ODR builder |

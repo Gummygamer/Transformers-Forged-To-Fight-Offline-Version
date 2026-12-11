@@ -1,7 +1,8 @@
 /* Newly authored. Do-nothing stand-ins for three native libraries of the original app that the game imports with
  * DllImport: android-signal (crash reporting), apkprotect (APK signature checks) and enetlib (realtime networking).
  * The offline game uses none of their features; the stand-ins only have to exist and return "failed / empty".
- * Names and signatures come from the game's DllImport declarations. Built into three libraries by build.sh. */
+ * Names and signatures come from the game's DllImport declarations. Built into three libraries by build.sh on Android;
+ * on iOS all three sets are compiled into the app (LIB_ANDROID_SIGNAL, LIB_APKPROTECT and LIB_ENETLIB together). */
 #include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
@@ -12,8 +13,10 @@ static const char *empty_string(void) { return strdup(""); }
 #define kEmpty empty_string()
 
 #if defined(LIB_ANDROID_SIGNAL)
+#if !defined(LIB_APKPROTECT)      /* iOS links all three sets into one binary: apkprotect below has these too */
 int APK_Check_Start(const char *jarPath) { return 0; }
 const char *APK_Check_Complete(int v) { return kEmpty; }
+#endif
 const char *_BR_BugReport(const char *host, const char *project, int enableSessionLog) { return kEmpty; }
 void _BR_Log(const char *log) { }
 void _BR_ForceHardCrash(int crashType) { }
@@ -22,7 +25,7 @@ void _BR_RegisterRecommendedSimpleSignalHandlers(void) { }
 int _BR_RegisterUnsafeSignalHandler(const char *signalName) { return 0; }
 int _BR_RegisterSignalHandler(const char *signalName, int simple, int fatal, int swallowSignal) { return 0; }
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__ANDROID__)   /* code patching at run time is impossible on iOS */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdint.h>
@@ -489,7 +492,7 @@ __attribute__((constructor)) static void matinee_hook_init(void) {
     pthread_create(&th, NULL, init_thread, NULL);
     pthread_detach(th);
 }
-#endif /* __aarch64__ */
+#endif /* __aarch64__ && __ANDROID__ */
 
 #endif /* LIB_ANDROID_SIGNAL */
 

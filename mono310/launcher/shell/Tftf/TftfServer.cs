@@ -1,6 +1,7 @@
 // Newly authored. Starts the offline game server inside the app: Android's ProcessBuilder launches
 // the Legible interpreter shipped as liblegible.so, while the authored server scripts ship as
-// StreamingAssets/tftf_server.zip. System.Diagnostics.Process is kept for editor/non-Android runs.
+// StreamingAssets/tftf_server.zip. iOS cannot start processes: the interpreter is linked into the app
+// (liblegible_ios.a, launcher/shell/ios) and runs on a thread. System.Diagnostics.Process is kept for editor/PC runs.
 using System.Collections;
 using System.Diagnostics;
 using System.IO;
@@ -13,6 +14,10 @@ public static class TftfServer
     public const int Port = 8080;
 #if UNITY_ANDROID && !UNITY_EDITOR
     static AndroidJavaObject process;
+#elif UNITY_IOS && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    static extern int tftf_legible_run(string root, string script, string log, string env);
+    static System.Threading.Thread process;
 #else
     static Process process;
 #endif
@@ -63,9 +68,23 @@ public static class TftfServer
         }
         Directory.CreateDirectory(Path.Combine(root, "odr"));
         TftfStaticServer.Start(Path.Combine(root, "odr"));
+        string log = Path.Combine(root, "server.log");
+#if UNITY_IOS && !UNITY_EDITOR
+        if (process == null)     // the interpreter lives as long as the app (it cannot be stopped from outside)
+        {
+            string env = "HTTP_PORT=" + Port + "\nLEGIBLE_BIND=127.0.0.1\nTFTF_TUTORIAL_BLOCKLIST=\nTFTF_ODR_DIR=" + Path.Combine(root, "odr") + "\n";
+            process = new System.Threading.Thread(() =>
+            {
+                int code = tftf_legible_run(root, "Server/run_local.lbl", log, env);
+                UnityEngine.Debug.LogError("[TFTF] server stopped, code " + code + " (see server.log)");
+            }) { IsBackground = true, Name = "TftfLegible" };     // the library runs the interpreter on its own large-stack thread
+            process.Start();
+            UnityEngine.Debug.Log("[TFTF] server thread started");
+        }
+#else
         string exe = ServerExecutable();
         if (!File.Exists(exe)) { UnityEngine.Debug.LogError("[TFTF] interpreter missing: " + exe); yield break; }
-        string log = Path.Combine(root, "server.log");
+#endif
 #if UNITY_ANDROID && !UNITY_EDITOR
         using (var bridge = new AndroidJavaClass("com.explodingbarrel.TftfProcess"))
         {
@@ -73,6 +92,7 @@ public static class TftfServer
                 Path.Combine(root, "odr"), Port.ToString());
         }
         UnityEngine.Debug.Log("[TFTF] server process started through Android");
+#elif UNITY_IOS && !UNITY_EDITOR
 #else
         var psi = new ProcessStartInfo(exe, "run Server/run_local.lbl")
         {
@@ -120,6 +140,8 @@ public static class TftfServer
             }
         }
         catch { }
+#elif UNITY_IOS && !UNITY_EDITOR
+        // the in-process interpreter ends with the app
 #else
         try { if (process != null && !process.HasExited) process.Kill(); } catch { }
 #endif

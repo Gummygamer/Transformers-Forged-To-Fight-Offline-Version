@@ -11,6 +11,8 @@ public sealed class TftfLauncher : MonoBehaviour
     public const string LauncherVersion = "1.1";   // the launcher's own version; the game inside stays 3.1.0
 #if UNITY_STANDALONE_WIN
     const string DeviceName = "PC";
+#elif UNITY_IOS
+    const string DeviceName = "device";
 #else
     const string DeviceName = "phone";
 #endif
@@ -132,6 +134,9 @@ public sealed class TftfLauncher : MonoBehaviour
 #if UNITY_STANDALONE_WIN
         PollWindows();
 #endif
+#if UNITY_IOS && !UNITY_EDITOR
+        PollIos();
+#endif
 #if UNITY_ANDROID && !UNITY_EDITOR
         try
         {
@@ -234,6 +239,9 @@ public sealed class TftfLauncher : MonoBehaviour
 #elif UNITY_STANDALONE_WIN
         try { return new DriveInfo(Path.GetPathRoot(Application.persistentDataPath)).AvailableFreeSpace; }
         catch { return -1; }
+#elif UNITY_IOS && !UNITY_EDITOR
+        try { return TftfIosFreeBytes(Application.persistentDataPath); }
+        catch { return -1; }
 #else
         return -1;
 #endif
@@ -292,8 +300,31 @@ public sealed class TftfLauncher : MonoBehaviour
             activity.Call("tftfPickFile", slot);
 #elif UNITY_STANDALONE_WIN
         PickWindows(slot);
+#elif UNITY_IOS && !UNITY_EDITOR
+        if (TftfIosPickState(slot) != 1) { TftfIosPickFile(slot, Path.Combine(_root, "picked_" + slot + ".apk")); _message = ""; }
 #endif
     }
+
+#if UNITY_IOS && !UNITY_EDITOR
+    // iOS: the system document picker (launcher/shell/ios/TftfIos.mm) imports the chosen file and moves it to the given path.
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern void TftfIosPickFile(int slot, string destination);
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern int TftfIosPickState(int slot);     // 0 idle, 1 open/copying, 2 done, 3 failed
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern string TftfIosTakePicked(int slot);   // display name; resets the slot to idle
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern long TftfIosFreeBytes(string path);
+
+    void PollIos()
+    {
+        for (int slot = 0; slot < Slots; slot++)
+        {
+            int state = TftfIosPickState(slot);
+            if (state < 2) continue;
+            string name = TftfIosTakePicked(slot) ?? "";
+            if (state == 3) { if (name.Length > 0) _message = "Could not copy " + name + " to the device (is there enough free space?)."; continue; }
+            _names[slot] = name;
+            Accept(slot, Path.Combine(_root, "picked_" + slot + ".apk"));
+        }
+    }
+#endif
 
     void Update()
     {

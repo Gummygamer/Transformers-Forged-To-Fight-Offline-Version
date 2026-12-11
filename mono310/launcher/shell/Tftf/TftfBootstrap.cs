@@ -6,6 +6,10 @@ using UnityEngine;
 
 public class TftfBootstrap : MonoBehaviour
 {
+#if UNITY_IOS && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern void TftfIosFinishInstall();
+#endif
+
     static bool RestartApp()
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -16,6 +20,10 @@ public class TftfBootstrap : MonoBehaviour
                 activity.Call("tftfRestart");
             return true;
         }
+        catch (System.Exception e) { Debug.LogWarning("[TFTF] restart failed: " + e.Message); return false; }
+#elif UNITY_IOS && !UNITY_EDITOR
+        // iOS apps cannot start themselves: tell the player to open the app again, then close it (TftfIos.mm).
+        try { TftfIosFinishInstall(); return true; }
         catch (System.Exception e) { Debug.LogWarning("[TFTF] restart failed: " + e.Message); return false; }
 #elif UNITY_STANDALONE_WIN && !UNITY_EDITOR
         try

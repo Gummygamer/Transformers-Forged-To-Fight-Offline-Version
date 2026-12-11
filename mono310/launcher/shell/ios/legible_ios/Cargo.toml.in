@@ -1,0 +1,17 @@
+# Template: mono310/launcher/shell/ios/build_legible.sh fills in the Legible checkout (TFTF_LEGIBLE_SRC).
+[package]
+name = "legible-ios"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["staticlib"]
+path = "@HERE@/src/lib.rs"
+
+[dependencies]
+legible-lang = { path = "@LEGIBLE_SRC@", default-features = false }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "unwind"   # a script panic must not take the whole game down: caught in lib.rs

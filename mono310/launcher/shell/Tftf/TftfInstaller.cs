@@ -37,6 +37,9 @@ public static class TftfInstaller
 #if UNITY_STANDALONE_WIN
     public const int Version = 11;                                    // projectile alias move map added
     const int BundlePlatform = 19;     // StandaloneWindows64: the player refuses the APKs' bundles stamped for Android
+#elif UNITY_IOS
+    public const int Version = 1;
+    const int BundlePlatform = 9;      // iPhone: the player refuses the APKs' bundles stamped for Android
 #else
     public const int Version = 9;                                     // projectile alias move map added
     const int BundlePlatform = 0;      // phone: the APKs' bundles already match the player
@@ -94,8 +97,10 @@ public static class TftfInstaller
         if (BundlePlatform != 0)
         {
             SerializedFile.TargetPlatform = BundlePlatform;
+#if !UNITY_IOS   // iOS GPUs sample ETC1/ETC2 themselves; Metal cannot use the GLES3 programs, the stand-in shaders draw instead
             TextureTranscode.EtcToBc1 = true;     // the PC player cannot sample ETC1; DXT1 has the same block size
             ShaderGlCore.Enabled = true;          // the donor shaders' GLES3 programs, rewritten for the player's OpenGL Core renderer
+#endif
         }
 
         using (var z310 = new ZipArchive(File.OpenRead(apk310), ZipArchiveMode.Read))

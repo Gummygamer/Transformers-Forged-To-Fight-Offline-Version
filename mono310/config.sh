@@ -26,6 +26,12 @@ if [ "${TFTF_VR:-}" = 1 ]; then
   [ "${TFTF_SHELL:-}" = 1 ] && [ "$TFTF_ANDROID_ABI" = arm64-v8a ] || { echo "error: TFTF_VR=1 needs TFTF_SHELL=1 and TFTF_ANDROID_ABI=arm64-v8a" >&2; exit 2; }
   SHELL_NAME=ShellProjectVR; SHELL_APK=tftf-launcher-quest.apk
 fi
+# TFTF_TARGET=ios (with TFTF_SHELL=1) selects the iOS shell: its own project, an Xcode export and an .ipa (launcher/shell/ios).
+: "${TFTF_TARGET:=}"
+if [ "$TFTF_TARGET" = ios ]; then
+  [ "${TFTF_SHELL:-}" = 1 ] || { echo "error: TFTF_TARGET=ios needs TFTF_SHELL=1" >&2; exit 2; }
+  SHELL_NAME=ShellProjectIOS; SHELL_APK=tftf-launcher-ios.ipa
+fi
 RIPPED="$TFTF_WORK/ripped"            # AssetRipper export of the 3.1.0 APK
 ILSPY_OUT="$TFTF_WORK/ilspy-out"      # decompiled C# (never committed)
 PROJECT="$TFTF_WORK/$SHELL_NAME"     # assembled Unity project
@@ -42,4 +48,4 @@ OUT_APK="$TFTF_WORK/$SHELL_APK"
 : "${ADB:=adb}"
 : "${ADB_DEVICE:=}"
 
-export TFTF_VR TFTF_P2P_BOOTSTRAP TFTF_WORK TFTF_310_APK TFTF_92_APK RIPPED ILSPY_OUT PROJECT ODR_DIR OUT_APK TFTF_ANDROID_ABI TFTF_ANDROID_ARCH
+export TFTF_TARGET TFTF_VR TFTF_P2P_BOOTSTRAP TFTF_WORK TFTF_310_APK TFTF_92_APK RIPPED ILSPY_OUT PROJECT ODR_DIR OUT_APK TFTF_ANDROID_ABI TFTF_ANDROID_ARCH
