@@ -230,6 +230,41 @@ public static class Recompile310Build
     }
 
 #if UNITY_IOS
+    // The 3.1.0 code was compiled for Android, so its Java glue (AndroidJavaClass/AndroidJNI) runs unconditionally and throws
+    // on iOS (EB.Version.GetNativeOSVersion aborts Setup.Awake: black screen). As on Windows (launcher/tools/jnistub.cs), those
+    // methods get default bodies; here before UnityLinker and IL2CPP read the staged assemblies. jnistub.exe runs on the
+    // editor's own Mono (assemble_project.py copies it to TftfTools/jnistub).
+    public class TftfJniStub : UnityEditor.Build.IUnityLinkerProcessor
+    {
+        public int callbackOrder { get { return 0; } }
+
+        public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityEditor.UnityLinker.UnityLinkerBuildPipelineData data)
+        {
+            string path = System.IO.Path.GetFullPath("Temp/tftf-empty-link.xml");
+            System.IO.File.WriteAllText(path, "<linker/>\n");
+            return path;
+        }
+
+        public void OnBeforeRun(BuildReport report, UnityEditor.UnityLinker.UnityLinkerBuildPipelineData data)
+        {
+            if (data.target != BuildTarget.iOS || System.Environment.GetEnvironmentVariable("TFTF_SHELL") != "1") return;
+            string exe = System.IO.Path.GetFullPath("TftfTools/jnistub/jnistub.exe");
+            string mono = System.IO.Path.Combine(EditorApplication.applicationContentsPath, "MonoBleedingEdge/bin/mono");
+            var psi = new System.Diagnostics.ProcessStartInfo(mono, "\"" + exe + "\" \"" + data.inputDirectory + "\"")
+                { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            using (var p = System.Diagnostics.Process.Start(psi))
+            {
+                string output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                p.WaitForExit();
+                Debug.Log("3.1.0 iOS jnistub (" + data.inputDirectory + "):\n" + output);
+                if (p.ExitCode != 0 || !output.Contains("jnistub: "))
+                    throw new System.InvalidOperationException("jnistub failed (exit " + p.ExitCode + "): " + output);
+            }
+        }
+
+        public void OnAfterRun(BuildReport report, UnityEditor.UnityLinker.UnityLinkerBuildPipelineData data) { }
+    }
+
     // Xcode project additions for the shell: the game's native stand-ins are linked into the app (TftfStubs.c), so its
     // DllImports of those libraries must bind statically; the Legible library needs Security (random numbers); players
     // copy their APKs in with the Files app as an alternative to the picker.

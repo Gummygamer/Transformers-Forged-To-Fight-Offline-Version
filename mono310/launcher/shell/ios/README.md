@@ -40,6 +40,8 @@ Everything runs on Linux; no Mac is needed. Extra requirements on top of the And
 export TFTF_SHELL=1 TFTF_TARGET=ios TFTF_IOS_SDK=/path/to/iPhoneOS16.5.sdk TFTF_LEGIBLE_SRC=/path/to/legible
 mono310/launcher/shell/ios/build_legible.sh "$TFTF_WORK/inputs/liblegible_ios.a"
 export TFTF_LEGIBLE_IOS="$TFTF_WORK/inputs/liblegible_ios.a"
+mono310/launcher/shell/ios/build_jnistub.sh "$TFTF_WORK/inputs/jnistub"      # needs the .NET SDK
+export TFTF_IOS_JNISTUB="$TFTF_WORK/inputs/jnistub"
 mono310/run.sh assemble && mono310/run.sh assets && mono310/run.sh iosbuild && mono310/run.sh ipa
 ```
 
@@ -51,7 +53,8 @@ files and uses the `UILaunchScreen` Info.plist key. Objects are cached, so a sec
 | File | What |
 |---|---|
 | `legible_ios/` | the Legible interpreter as a static library with one entry point, `tftf_legible_run` |
-| `TftfIos.mm` | document picker, free space, the end-of-install prompt |
+| `TftfIos.mm` | document picker, free space, the end-of-install prompt, `tftf/crash.log` |
+| `build_jnistub.sh` | builds `../../tools/jnistub.cs` for the editor's Mono; the iOS build runs it on the game assemblies before IL2CPP |
 | `build_legible.sh`, `xcbuild_lite.py`, `build_ipa.sh`, `clang_rt_shim.m` | the Linux toolchain steps |
 
 ## Differences from Android
@@ -63,6 +66,9 @@ files and uses the `UILaunchScreen` Info.plist key. Objects are cached, so a sec
 - **Bundles** are stamped for iPhone during install (as on Windows); ETC textures stay as they are (iOS GPUs sample them).
 - **SP3 actor hook:** the ARM64 run-time code patch in `android/native/stubs.c` cannot run on iOS (no writable code), so it is
   left out there.
+- **Android Java calls:** the game code calls Android's Java layer unconditionally; those methods get default bodies (jnistub),
+  as on Windows.
+- **No shell:** the server scripts skip their shell commands (`TFTF_NO_SHELL=1`).
 - **Restart after install:** the app closes after the install and the player opens it again.
 
 ## Status

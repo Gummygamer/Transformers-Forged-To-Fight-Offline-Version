@@ -232,6 +232,13 @@ def ios_plugins(ios):
     (ios / "TftfStubs.c").write_text("/* Generated from launcher/shell/android/native/stubs.c: all three stand-in libraries in one file. */\n"
                                      "#define LIB_ANDROID_SIGNAL 1\n#define LIB_APKPROTECT 1\n#define LIB_ENETLIB 1\n" + stubs)
     shutil.copy(lib, ios / "liblegible_ios.a")
+    # jnistub (launcher/shell/ios/build_jnistub.sh), run by the iOS build on the game assemblies before IL2CPP (Recompile310Build)
+    jni = os.environ.get("TFTF_IOS_JNISTUB", "")
+    if not jni or not (Path(jni) / "jnistub.exe").is_file():
+        raise SystemExit("TFTF_IOS_JNISTUB (folder with jnistub.exe from mono310/launcher/shell/ios/build_jnistub.sh) is required for TFTF_TARGET=ios")
+    tools = OUT / "TftfTools/jnistub"
+    shutil.rmtree(tools, ignore_errors=True)
+    shutil.copytree(jni, tools)
 
 
 def write_build_config(path):
