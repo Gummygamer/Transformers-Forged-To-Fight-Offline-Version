@@ -9,6 +9,8 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <execinfo.h>
+#include <pthread.h>
+#include <sys/ucontext.h>
 #include <exception>
 
 extern UIViewController* UnityGetGLViewController(void);
@@ -103,16 +105,52 @@ static void CrashTrace(int fd)
     }
 }
 
+static void CrashAddr(int fd, const char* label, uintptr_t a)
+{
+    Dl_info info;
+    CrashWrite(fd, label); CrashHex(fd, a);
+    if (a && dladdr((void*)a, &info) && info.dli_fname)
+    {
+        const char* slash = strrchr(info.dli_fname, '/');
+        CrashWrite(fd, " "); CrashWrite(fd, slash ? slash + 1 : info.dli_fname);
+        CrashWrite(fd, " +"); CrashHex(fd, a - (uintptr_t)info.dli_fbase);
+        if (info.dli_sname) { CrashWrite(fd, " "); CrashWrite(fd, info.dli_sname); }
+    }
+    CrashWrite(fd, "\n");
+}
+
+static volatile int s_crashLock;
+
 static void CrashSignal(int sig, siginfo_t* si, void* ctx)
 {
+    while (__sync_lock_test_and_set(&s_crashLock, 1)) usleep(1000);     // one thread's report at a time
     int fd = open(s_crashPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0)
     {
+        char tname[64] = "";
+        pthread_getname_np(pthread_self(), tname, sizeof(tname));
         CrashWrite(fd, "signal "); char num[4] = { (char)('0' + sig / 10), (char)('0' + sig % 10), '\n', 0 }; CrashWrite(fd, num);
+        CrashWrite(fd, "thread "); CrashWrite(fd, tname); CrashWrite(fd, pthread_main_np() ? " (main)\n" : "\n");
         CrashWrite(fd, "fault address "); CrashHex(fd, (uintptr_t)(si ? si->si_addr : 0)); CrashWrite(fd, "\n");
+#if defined(__arm64__)
+        if (ctx)
+        {
+            const _STRUCT_ARM_THREAD_STATE64& ss = ((ucontext_t*)ctx)->uc_mcontext->__ss;
+            CrashAddr(fd, "pc ", (uintptr_t)__darwin_arm_thread_state64_get_pc(ss));
+            CrashAddr(fd, "lr ", (uintptr_t)__darwin_arm_thread_state64_get_lr(ss));
+            CrashAddr(fd, "fp ", (uintptr_t)__darwin_arm_thread_state64_get_fp(ss));
+            for (int r = 0; r < 29; r++)
+            {
+                char lab[6] = { 'x', (char)('0' + r / 10), (char)('0' + r % 10), ' ', 0 };
+                CrashWrite(fd, lab); CrashHex(fd, (uintptr_t)ss.__x[r]); CrashWrite(fd, (r % 4 == 3) ? "\n" : "  ");
+            }
+            CrashWrite(fd, "\n");
+        }
+#endif
         CrashTrace(fd);
         close(fd);
     }
+    __sync_lock_release(&s_crashLock);
     sigaction(sig, &s_prev[sig], NULL);     // let the previous handler or the system crash report run
     raise(sig);
 }

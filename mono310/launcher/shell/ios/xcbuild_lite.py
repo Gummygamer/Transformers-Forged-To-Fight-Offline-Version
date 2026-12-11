@@ -209,7 +209,10 @@ class Builder:
     def compile_flags(self, s, env):
         dep = s.get("IPHONEOS_DEPLOYMENT_TARGET", "12.0")
         f = ["-target", f"arm64-apple-ios{dep}", "-isysroot", str(self.sdk), "-c", "-g0",
-             "-fmessage-length=0", "-fpascal-strings", "-fstrict-aliasing", "-Wno-everything", "-fno-color-diagnostics"]
+             "-fmessage-length=0", "-Wno-everything", "-fno-color-diagnostics",
+             # IL2CPP's generated code reinterprets pointers freely (Unity's own IL2CPP toolchain passes the same flag);
+             # clang 20+ also applies type-based aliasing to pointer types, which miscompiled delegate invocation.
+             "-fno-strict-aliasing"]
         opt = str(s.get("GCC_OPTIMIZATION_LEVEL", "s"))
         f.append("-O" + opt)
         for d in expand(_as_list(s.get("GCC_PREPROCESSOR_DEFINITIONS")), env):
