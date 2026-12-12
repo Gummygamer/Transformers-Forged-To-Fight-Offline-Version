@@ -68,3 +68,4 @@ __pycache__/
 /unity_build_project/
 
 .dory/
+/TFTF-iOS*.md
