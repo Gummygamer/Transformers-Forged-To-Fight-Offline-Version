@@ -127,14 +127,19 @@ for n in names:
     variants = [n]
     if n.endswith(" (SoftClip)"):
         # UIDrawCall requests Hidden/ first. A generic fallback can end lookup early.
-        hidden = "Hidden/" + n
+        aliases = ["Hidden/" + n]
+        # UIDrawCall normalizes GUI/Text Shader to Unlit/Text. FixMaterials
+        # can also assign TFTF/Text before the panel requests a clipped font.
+        if n == "GUI/Text Shader (SoftClip)":
+            aliases.extend(["Hidden/Unlit/Text (SoftClip)", "Hidden/TFTF/Text (SoftClip)"])
         if args.ios:
-            variants.append(hidden)
+            variants.extend(aliases)
             one = soft_clip(one)
             tpl = tpl.replace('        _Color (', '        _ClipSharpness ("Clip sharpness", Vector) = (1000,1000,0,0)\n        _Color (')
         else:
             # A shared output directory may still contain aliases from an iOS build.
-            (out / (re.sub(r"[^A-Za-z0-9]+", "_", hidden) + ".shader")).unlink(missing_ok=True)
+            for alias in aliases:
+                (out / (re.sub(r"[^A-Za-z0-9]+", "_", alias) + ".shader")).unlink(missing_ok=True)
     for variant in variants:
         f = out / (re.sub(r"[^A-Za-z0-9]+", "_", variant) + ".shader")
         ui_op = op and n.startswith("EBG/UI/")
@@ -365,6 +370,11 @@ PBR = r"""Shader "TFTF/PbrLite"
     Fallback Off
 }
 """
+board = out / "TFTF_BoardPortrait.shader"
+if args.ios:
+    board.write_text((Path(__file__).resolve().parents[1] / "unity/shaders/TftfBoardPortrait.shader").read_text())
+else:
+    board.unlink(missing_ok=True)
 (out / "TFTF_PbrLite.shader").write_text(PBR)
 (out / "TFTF_DonorProperties.shader").write_text(
     (Path(__file__).resolve().parents[1] / "unity/shaders/TftfDonorProperties.shader").read_text())

@@ -422,7 +422,7 @@ public class TftfDiag : MonoBehaviour
 			catch (System.Exception) { }
 			Shader.SetGlobalVector("_TftfTune", new Vector4(cur[0], cur[1], cur[6], cur[7]));
 			Shader.SetGlobalVector("_TftfGrade", new Vector4(cur[2], cur[3], cur[4], cur[5]));
-			Shader.SetGlobalVector("_TftfRobot", inFight ? new Vector4(1f, 1f, 0f, 0f) : new Vector4(RobotMenuExposure, RobotMenuSat, 0f, 0f));
+			Shader.SetGlobalVector("_TftfRobot", inFight ? new Vector4(Application.platform == RuntimePlatform.IPhonePlayer ? 1.35f : 1f, 1f, 0f, 0f) : new Vector4(RobotMenuExposure, RobotMenuSat, 0f, 0f));
 			Texture lmTex = inFight ? ArenaLightmap() : null;
 			Shader.SetGlobalFloat("_TftfLmOn", lmTex == null ? 0f : lmTex.name.Contains("Forward_Environment") ? 2f : 1f);
 			if (lmTex != null) Shader.SetGlobalTexture("_TftfLm", lmTex);
@@ -477,13 +477,13 @@ public class TftfDiag : MonoBehaviour
 	}
 
 	// The donor PBR shaders draw nothing in this pipeline: give those renderers a plain textured material.
-	private static void SwapPbr()
+	public static void SwapPbr(GameObject root = null)
 	{
 		if (_swapShader == null) _swapShader = ShaderFallback.Find("TFTF/PbrLite"); if (_swapShader == null || _swapShader.name != "TFTF/PbrLite") _swapShader = ShaderFallback.Find("TFTF/LitTex"); if (_swapShader == null || (_swapShader.name != "TFTF/LitTex" && _swapShader.name != "TFTF/PbrLite")) _swapShader = ShaderFallback.Find("EBG/UI/Opaque");
 		if (_swapShader == null) return;
 		if (_fxShader == null) _fxShader = ShaderFallback.Find("TFTF/AddFx");
 		string[] prefs = new string[] { "_base_tex", "_BaseTex", "_MainTex", "_BaseMap", "_AlbedoTex", "_Albedo", "_DiffuseTex", "_Diffuse" };
-		foreach (Renderer r in Object.FindObjectsOfType<Renderer>())
+		foreach (Renderer r in root == null ? Object.FindObjectsOfType<Renderer>() : root.GetComponentsInChildren<Renderer>(true))
 		{
 			if (r.name == "Sky") AddSkyGlowMask(r);
 			Material[] mats = r.sharedMaterials;
@@ -499,8 +499,11 @@ public class TftfDiag : MonoBehaviour
 				if ((Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.IPhonePlayer) && n == "EB/Misc/ContactShadow") { if (r.enabled) r.enabled = false; continue; }
 				// Keep donor PBR only when this graphics API can run it. Android bundles can carry named
 				// shaders without a Windows/D3D variant; those must reach the textured fallback below.
-				if (n.StartsWith("Hidden/PBR") && m.shader.isSupported) continue;
-				if (!(n.StartsWith("Hidden/GridReveal") || n.Length == 0 || !m.shader.isSupported)) continue;      // empty name: a donor shader that did not load (magenta)
+				bool boardTerrain = Application.platform == RuntimePlatform.IPhonePlayer &&
+                    (r.name == "GameboardBuilder_terrain" || n == "EB/PBRTerrain" || n.StartsWith("Hidden/GridReveal"));
+                if (boardTerrain && n == "TFTF/PbrLite") continue;
+                if (!boardTerrain && n.StartsWith("Hidden/PBR") && m.shader.isSupported) continue;
+				if (!(boardTerrain || n.StartsWith("Hidden/GridReveal") || n.Length == 0 || !m.shader.isSupported)) continue;      // empty name: a donor shader that did not load (magenta)
 				if (n.Length == 0 || !m.shader.isSupported)      // lights, sky and flares are drawn by the game's own deferred passes: leave them alone
 				{
 					string rn = r.name;
@@ -531,35 +534,38 @@ public class TftfDiag : MonoBehaviour
 					}
 				}
 				int id = m.GetInstanceID();
-				Material source = ReadDonorProperties(m);
+				Material source = ReadDonorProperties(m, boardTerrain);
+                Material props = Application.platform == RuntimePlatform.IPhonePlayer ? source : m;
+                bool projected = boardTerrain || n.StartsWith("Hidden/PBRTerrain");
 				Texture tex = null;
 				string texProp = null;
-				foreach (string pn in prefs) { if (m.HasProperty(pn)) { tex = m.GetTexture(pn); if (tex != null) { texProp = pn; break; } } }
-				if (tex == null) foreach (string pn in m.GetTexturePropertyNames()) { if (pn.Contains("emissive") || pn.Contains("damage") || pn.Contains("translucency") || pn.Contains("normal") || pn.Contains("composite") || pn.Contains("metallic") || pn.Contains("roughness") || pn.Contains("_ao")) continue; Texture t = m.GetTexture(pn); if (t != null) { tex = t; break; } }
+				foreach (string pn in prefs) { if (props.HasProperty(pn)) { tex = props.GetTexture(pn); if (tex != null) { texProp = pn; break; } } }
+				if (tex == null) foreach (string pn in props.GetTexturePropertyNames()) { if (pn.Contains("emissive") || pn.Contains("damage") || pn.Contains("translucency") || pn.Contains("normal") || pn.Contains("composite") || pn.Contains("metallic") || pn.Contains("roughness") || pn.Contains("_ao")) continue; Texture t = props.GetTexture(pn); if (t != null) { tex = t; break; } }
 				bool tftfFx = _fxShader != null && (m.renderQueue >= 2500 || m.name.StartsWith("fx_"));     // glow cards, trails, hit/special effects
 				Material nm = new Material(tftfFx ? _fxShader : _swapShader);
 				nm.name = m.name + "_swap";
 				if (tex != null) nm.mainTexture = tex;
 				// keep the texture's tiling: terrain materials tile by world units (0.035 per metre), which the default 1 turned into noise
-				if (texProp != null) { nm.mainTextureScale = m.GetTextureScale(texProp); nm.mainTextureOffset = m.GetTextureOffset(texProp); }
-				nm.color = Color.white;
-				if (nm.HasProperty("_Blend") && n.StartsWith("Hidden/PBRTerrain")) nm.SetVector("_Blend", new Vector4(0f, 1f, 0f, 1f));      // world-projected terrain
+				if (texProp != null) { nm.mainTextureScale = props.GetTextureScale(texProp); nm.mainTextureOffset = props.GetTextureOffset(texProp); }
+				nm.color = boardTerrain ? new Color(0.82f, 0.82f, 0.82f, 1f) : Color.white;
+				if (nm.HasProperty("_Blend") && projected) nm.SetVector("_Blend", new Vector4(0f, 1f, 0f, 1f));      // world-projected terrain
 				if (nm.HasProperty("_IsSkinned")) nm.SetFloat("_IsSkinned", r is SkinnedMeshRenderer ? 1f : 0f);
-				if (nm.HasProperty("_Base2Tex") && m.HasProperty("_base2_tex") && m.HasProperty("_mask_tex") && m.GetTexture("_base2_tex") != null && m.GetTexture("_mask_tex") != null)
+				if (nm.HasProperty("_Base2Tex") && props.HasProperty("_base2_tex") && props.HasProperty("_mask_tex") && props.GetTexture("_base2_tex") != null && props.GetTexture("_mask_tex") != null)
 				{
-					nm.SetTexture("_Base2Tex", m.GetTexture("_base2_tex"));
-					nm.SetTexture("_MaskTex", m.GetTexture("_mask_tex"));
-					Vector2 s2 = m.GetTextureScale("_base2_tex"), o2 = m.GetTextureOffset("_base2_tex"), sm = m.GetTextureScale("_mask_tex"), om = m.GetTextureOffset("_mask_tex");
+					nm.SetTexture("_Base2Tex", props.GetTexture("_base2_tex"));
+					nm.SetTexture("_MaskTex", props.GetTexture("_mask_tex"));
+					Vector2 s2 = props.GetTextureScale("_base2_tex"), o2 = props.GetTextureOffset("_base2_tex"), sm = props.GetTextureScale("_mask_tex"), om = props.GetTextureOffset("_mask_tex");
 					nm.SetVector("_Base2ST", new Vector4(s2.x, s2.y, o2.x, o2.y));
 					nm.SetVector("_MaskST", new Vector4(sm.x, sm.y, om.x, om.y));
-					nm.SetVector("_Blend", new Vector4(m.HasProperty("_blendoffset_range") ? m.GetFloat("_blendoffset_range") : 0f, m.HasProperty("_blendremap_range") ? m.GetFloat("_blendremap_range") : 1f, 1f, n.StartsWith("Hidden/PBRTerrain") ? 1f : 0f));
+					nm.SetVector("_Blend", new Vector4(props.HasProperty("_blendoffset_range") ? m.GetFloat("_blendoffset_range") : 0f, props.HasProperty("_blendremap_range") ? m.GetFloat("_blendremap_range") : 1f, 1f, projected ? 1f : 0f));
 				}
 				if (tftfFx)
 				{
 					// effect meshes glow with their emissive map (or base map) in their emissive tint; nothing to draw otherwise
 					Texture fxTex = source.HasProperty("_emissive_tex") ? source.GetTexture("_emissive_tex") : null;
 					if (fxTex == null && source.HasProperty("_base_tex")) fxTex = source.GetTexture("_base_tex");
-					if (fxTex != null) nm.mainTexture = fxTex;
+					if (fxTex == null && Application.platform == RuntimePlatform.IPhonePlayer) fxTex = tex;
+                    if (fxTex != null) nm.mainTexture = fxTex;
 					Color fxCol = source.HasProperty("_emissive_intensity_col") ? source.GetColor("_emissive_intensity_col") : Color.white;
 					nm.color = fxTex != null ? fxCol : Color.black;
 					if (source.HasProperty("_emissive_overbright_range")) nm.SetFloat("_EmisOver", source.GetFloat("_emissive_overbright_range"));
@@ -568,29 +574,29 @@ public class TftfDiag : MonoBehaviour
 				}
 				if (nm.HasProperty("_NormalTex"))
 				{
-					Texture tn = m.HasProperty("_normal_tex") ? m.GetTexture("_normal_tex") : null, tm = m.HasProperty("_metallic_tex") ? m.GetTexture("_metallic_tex") : null;
-					Texture tr = m.HasProperty("_roughness_tex") ? m.GetTexture("_roughness_tex") : null, ta = m.HasProperty("_ao_tex") ? m.GetTexture("_ao_tex") : null, te = m.HasProperty("_emissive_tex") ? m.GetTexture("_emissive_tex") : null;
+					Texture tn = props.HasProperty("_normal_tex") ? props.GetTexture("_normal_tex") : null, tm = props.HasProperty("_metallic_tex") ? props.GetTexture("_metallic_tex") : null;
+					Texture tr = props.HasProperty("_roughness_tex") ? props.GetTexture("_roughness_tex") : null, ta = props.HasProperty("_ao_tex") ? props.GetTexture("_ao_tex") : null, te = props.HasProperty("_emissive_tex") ? props.GetTexture("_emissive_tex") : null;
 					if (tn != null) nm.SetTexture("_NormalTex", tn);
 					if (tm != null) nm.SetTexture("_MetalTex", tm);
 					if (tr != null) nm.SetTexture("_RoughTex", tr);
 					if (ta != null) nm.SetTexture("_AoTex", ta);
-					if (te != null) { nm.SetTexture("_EmisTex", te); if (m.HasProperty("_emissive_intensity_col")) nm.SetColor("_EmisColor", m.GetColor("_emissive_intensity_col") * 3f); }
+					if (te != null) { nm.SetTexture("_EmisTex", te); if (props.HasProperty("_emissive_intensity_col")) nm.SetColor("_EmisColor", m.GetColor("_emissive_intensity_col") * 3f); }
 					nm.SetVector("_Flags", new Vector4(tn != null ? 1f : 0f, tm != null ? 1f : 0f, tr != null ? 1f : 0f, ta != null ? 1f : 0f));
-					nm.SetFloat("_MetalAmt", tm != null ? 1f : (m.HasProperty("_metallic_range") ? Mathf.Clamp01(m.GetFloat("_metallic_range")) : 0f));
-					Texture tc = m.HasProperty("_pbr_composite_tex") ? m.GetTexture("_pbr_composite_tex") : null;      // robots: R roughness, G AO, B emissive packed together
+					nm.SetFloat("_MetalAmt", tm != null ? 1f : (props.HasProperty("_metallic_range") ? Mathf.Clamp01(m.GetFloat("_metallic_range")) : 0f));
+					Texture tc = props.HasProperty("_pbr_composite_tex") ? props.GetTexture("_pbr_composite_tex") : null;      // robots: R roughness, G AO, B emissive packed together
 					if (tc != null && tm == null && tr == null && ta == null)
 					{
-						nm.SetTexture("_CompTex", tc); nm.SetFloat("_CompOn", 1f); if (m.HasProperty("_emissive_intensity_col")) nm.SetColor("_EmisColor", m.GetColor("_emissive_intensity_col") * 3f);
+						nm.SetTexture("_CompTex", tc); nm.SetFloat("_CompOn", 1f); if (props.HasProperty("_emissive_intensity_col")) nm.SetColor("_EmisColor", m.GetColor("_emissive_intensity_col") * 3f);
 						// the composite and normal maps are atlases shared by several materials: each material addresses its part through its own ST
-						Vector2 cs = m.GetTextureScale("_pbr_composite_tex"), co = m.GetTextureOffset("_pbr_composite_tex");
+						Vector2 cs = props.GetTextureScale("_pbr_composite_tex"), co = props.GetTextureOffset("_pbr_composite_tex");
 						nm.SetVector("_CompST", new Vector4(cs.x, cs.y, co.x, co.y));
-						if (tn != null) { Vector2 ns = m.GetTextureScale("_normal_tex"), no = m.GetTextureOffset("_normal_tex"); nm.SetVector("_NormalST", new Vector4(ns.x, ns.y, no.x, no.y)); nm.SetFloat("_NmMetal", 1f); }
-						if (m.HasProperty("_emissive_pulse_intensity_range") && m.HasProperty("_emissive_pulse_time_range"))
+						if (tn != null) { Vector2 ns = props.GetTextureScale("_normal_tex"), no = props.GetTextureOffset("_normal_tex"); nm.SetVector("_NormalST", new Vector4(ns.x, ns.y, no.x, no.y)); nm.SetFloat("_NmMetal", 1f); }
+						if (props.HasProperty("_emissive_pulse_intensity_range") && props.HasProperty("_emissive_pulse_time_range"))
 							nm.SetVector("_EmisPulse", new Vector4(m.GetFloat("_emissive_pulse_intensity_range"), m.GetFloat("_emissive_pulse_time_range"), 0f, 0f));
 					}
-					nm.SetFloat("_RoughAmt", tr != null ? 1f : (m.HasProperty("_roughness_range") ? Mathf.Clamp01(m.GetFloat("_roughness_range")) : 0.6f));
-					if (m.HasProperty("_emissive_overbright_range")) nm.SetFloat("_EmisOver", m.GetFloat("_emissive_overbright_range"));
-					if (m.HasProperty("_emissive_ramp_range")) nm.SetFloat("_EmisRamp", m.GetFloat("_emissive_ramp_range"));
+					nm.SetFloat("_RoughAmt", tr != null ? 1f : (props.HasProperty("_roughness_range") ? Mathf.Clamp01(m.GetFloat("_roughness_range")) : 0.6f));
+					if (props.HasProperty("_emissive_overbright_range")) nm.SetFloat("_EmisOver", m.GetFloat("_emissive_overbright_range"));
+					if (props.HasProperty("_emissive_ramp_range")) nm.SetFloat("_EmisRamp", m.GetFloat("_emissive_ramp_range"));
 				}
 				// static arena meshes with a lightmap uv (the donor shader name says LIGHTMAP_ON, or it did not load and lost its name)
 				if (!tftfFx && nm.HasProperty("_LmOn") && r is MeshRenderer && (n.Contains("LIGHTMAP_ON") || n.Length == 0 || !m.shader.isSupported))
@@ -663,9 +669,9 @@ public class TftfDiag : MonoBehaviour
 	}
 
 	private static Shader _propertyShader;
-	private static Material ReadDonorProperties(Material material)
+	private static Material ReadDonorProperties(Material material, bool force = false)
 	{
-		if (material.shader != null && material.shader.isSupported) return material;
+		if (!force && material.shader != null && material.shader.isSupported) return material;
 		if (_propertyShader == null) _propertyShader = Shader.Find("TFTF/DonorProperties");
 		if (_propertyShader == null) return material;
 		Material copy = new Material(material);
@@ -673,22 +679,41 @@ public class TftfDiag : MonoBehaviour
 		return copy;
 	}
 
-	private static void ConvertFx(Material m)
+	public static bool IsIosEffect(Material m)
+	{
+		if (Application.platform != RuntimePlatform.IPhonePlayer) return false;
+		string name = m.name;
+		return name.StartsWith("fx_m_") && (name.Contains("gacha") || name.Contains("crystal") ||
+			name.StartsWith("fx_m_container_") || name.StartsWith("fx_m_triggerfight_Beams") ||
+			name.StartsWith("fx_m_prefight_Beams"));
+	}
+
+	public static void ConvertFx(Material m, bool forceParticle = false)
 	{
 		if (_fxShader == null) _fxShader = ShaderFallback.Find("TFTF/AddFx");
 		if (_fxShader == null || _fxShader.name != "TFTF/AddFx") return;
-		Material source = ReadDonorProperties(m);
+		forceParticle = forceParticle || IsIosEffect(m);
+		Material source = ReadDonorProperties(m, forceParticle);
 		Texture fxTex = source.HasProperty("_emissive_tex") ? source.GetTexture("_emissive_tex") : null;
 		if (fxTex == null && source.HasProperty("_base_tex")) fxTex = source.GetTexture("_base_tex");
 		if (fxTex == null && source.HasProperty("_MainTex")) fxTex = source.GetTexture("_MainTex");
 		Color fxCol = source.HasProperty("_emissive_intensity_col") ? source.GetColor("_emissive_intensity_col") : Color.white;
 		float over = source.HasProperty("_emissive_overbright_range") ? source.GetFloat("_emissive_overbright_range") : 8f;
 		float ramp = source.HasProperty("_emissive_ramp_range") ? source.GetFloat("_emissive_ramp_range") : 1f;
-		bool particle = System.Array.IndexOf(m.GetTexturePropertyNames(), "_particle_lifetime_color_tex") >= 0;
+		bool particle = forceParticle || System.Array.IndexOf(m.GetTexturePropertyNames(), "_particle_lifetime_color_tex") >= 0;
 		Debug.Log("[DIAG] fx before convert: " + source.name + " shader='" + source.shader.name + "' ok=" + source.shader.isSupported + " q=" + source.renderQueue + " texProps=" + string.Join(",", source.GetTexturePropertyNames()) + " has(_emissive_tex)=" + source.HasProperty("_emissive_tex"));
+		if (forceParticle && fxTex == null)
+		{
+			if (source != m) Object.Destroy(source);
+			return;
+		}
+		string slot = forceParticle && source.HasProperty("_emissive_tex") && source.GetTexture("_emissive_tex") != null ? "_emissive_tex" : "_base_tex";
+		Vector2 scale = forceParticle && source.HasProperty(slot) ? source.GetTextureScale(slot) : Vector2.one;
+		Vector2 offset = forceParticle && source.HasProperty(slot) ? source.GetTextureOffset(slot) : Vector2.zero;
 		if (source != m) Object.Destroy(source);
 		m.shader = _fxShader;
 		m.mainTexture = fxTex;
+		if (forceParticle) { m.mainTextureScale = scale; m.mainTextureOffset = offset; }
 		m.color = fxTex != null ? fxCol : Color.black;
 		m.SetFloat("_EmisOver", over);
 		m.SetFloat("_EmisRamp", ramp);
@@ -930,6 +955,16 @@ public class TftfBloom : MonoBehaviour
 	}
 }
 """)
+    if os.environ.get("TFTF_TARGET") == "ios":
+        # The material instance must expose both slots before the asynchronous texture callbacks.
+        for field in ("_portraitMat", "_versusPortraitMat"):
+            assignment = field + " = meshRenderer.material;"
+            replace_in(main, "Quests/Presentation/BossCard.cs", assignment,
+                       assignment + '\n                ' + field + '.shader = ShaderFallback.Find("TFTF/BoardPortrait");',
+                       "iOS board portrait " + field)
+        anchor = "UnityEngine.Object.DontDestroyOnLoad(concrete);"
+        replace_in(main, "CharacterWorldLoader.cs", anchor, anchor + "\n                TftfDiag.SwapPbr(concrete);",
+                   "iOS prepare character materials before first draw")
     replace_in(fp, "EB/Sparx/Hub.cs",
                "System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;\n",
                "System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;\n\t\t\tif (UnityEngine.GameObject.Find(\"TftfDiag\") == null) { UnityEngine.GameObject diag = new UnityEngine.GameObject(\"TftfDiag\"); UnityEngine.Object.DontDestroyOnLoad(diag); diag.AddComponent<TftfDiag>(); }\n",

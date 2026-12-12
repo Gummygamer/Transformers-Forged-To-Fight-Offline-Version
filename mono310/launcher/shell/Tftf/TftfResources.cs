@@ -275,6 +275,25 @@ public static class TftfResources
             foreach (var kw in m.shaderKeywords)
             {
                 if (!kw.StartsWith(ShaderKeywordPrefix, StringComparison.Ordinal)) continue;
+#if UNITY_IOS
+                // These 3.1 effect cards store their image in _emissive_tex. Resolving
+                // the missing Android shader to Sprites/Default loses that binding.
+                if (m.shader != null && m.shader.name == "TFTF/BoardPortrait")
+                {
+                    m.DisableKeyword(kw);
+                    continue;
+                }
+                if (TftfDiag.IsIosEffect(m))
+                {
+                    TftfDiag.ConvertFx(m, true);
+                    if (m.shader != null && m.shader.name == "TFTF/AddFx")
+                    {
+                        m.DisableKeyword(kw);
+                        fixedCount++;
+                        continue;
+                    }
+                }
+#endif
                 var shader = ShaderFallback.Find(kw.Substring(ShaderKeywordPrefix.Length));
                 m.DisableKeyword(kw);
                 if (shader != null) { m.shader = shader; fixedCount++; } else missing++;
