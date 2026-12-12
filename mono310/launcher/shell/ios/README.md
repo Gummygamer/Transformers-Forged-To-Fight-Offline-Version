@@ -75,3 +75,14 @@ files and uses the `UILaunchScreen` Info.plist key. Objects are cached, so a sec
 
 Built and statically checked on Linux (Mach-O layout, linked libraries, signature, Info.plist). The in-app server entry point
 was run on the build host. Not yet run on an iPhone or iPad: no iOS simulator exists for Linux.
+
+### Rendering checks
+
+Run the assets step with `TFTF_TARGET=ios` before exporting. The generator gates bloom by peak RGB
+before applying the alpha mask. It also emits both lookup names for legacy NGUI soft clipping.
+Run `python3 mono310/scripts/test_ios_shaders.py` to check generation and switching targets.
+
+On device, compare the same arena just before and after READY. Check that midtones stay stable
+and saturated sparks still glow. Scroll portraits, labels and frames past the team list header
+and check both edges of the panel. These variants expect `_MainTex_ST` and `_ClipSharpness`.
+If content still spills over, log the selected shader and check for multi-panel clipping parameters.

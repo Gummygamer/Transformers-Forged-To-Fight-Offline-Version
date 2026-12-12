@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.1.2](#112)
 - [1.1.1](#111)
 - [1.1](#11)
 - [1.0](#10)
@@ -37,6 +38,10 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.1.2
+
+- iOS now limits battle bloom to bright pixels and clips scrolling UI elements to their panel bounds.
 
 ## 1.1.1
 

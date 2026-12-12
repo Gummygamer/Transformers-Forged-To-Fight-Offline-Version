@@ -64,7 +64,9 @@ step_assets() {  # non-script assets, audio, replacement shaders (the shell keep
   python3 "$S/convert_audio.py" "$N"
   fi
   rm -rf "$N/Shader310" "$N/Shader310.meta"
-  python3 "$S/gen_shaders.py" "$N/Resources/Shader310"
+  local shader_args=()
+  if [ "${TFTF_TARGET:-}" = ios ]; then shader_args+=(--ios); fi
+  python3 "$S/gen_shaders.py" "$N/Resources/Shader310" "${shader_args[@]}"
   # shell builds read donor moves from the installed 9.2 bundle at runtime (TftfResources); never bake them into the player
   if [ "${TFTF_SHELL:-}" != 1 ] && [ -f "$TFTF_92_APK" ]; then python3 "$S/extract_donor_moves.py" "$TFTF_92_APK" "$N/Resources/movedata92" || echo "warn: donor move data not extracted; 9.2 fighters will have no hit events"; fi
   cp "$MONO310_DIR/unity/shaders/EBG_UI_BlendColored.shader" "$N/Resources/Shader310/EBG_UI_BlendColored.shader"

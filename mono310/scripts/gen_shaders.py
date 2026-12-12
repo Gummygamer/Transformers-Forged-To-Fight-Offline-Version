@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate replacement shaders (correct Shader.Find names, simple unlit CG) for every name
 the 3.1.0 code looks up. The ripped Shader/*.shader files are dummy exports named "" and
-cannot be found by name. Usage: gen_shaders.py <out dir>"""
-import sys, re
+cannot be found by name. Usage: gen_shaders.py <out dir> [--ios]"""
+import argparse, re
 from pathlib import Path
 
 names = """EBG/UI/BlendColored|EBG/UI/BlendColored (AlphaClip)|EBG/UI/BlendColored (SoftClip)
@@ -89,7 +89,25 @@ MASK_PASS = PASS.replace("sampler2D _MainTex; fixed4 _Color; float4 _MainTex_ST;
                          "sampler2D _MainTex; sampler2D _MaskTex; fixed4 _Color; float4 _MainTex_ST;")\
                 .replace("return tex2D(_MainTex, i.texcoord) * i.color;",
                          "fixed4 c = tex2D(_MainTex, i.texcoord) * i.color; fixed m = tex2D(_MaskTex, i.texcoord).a; return fixed4(c.rgb, c.a * m);")
-out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
+def soft_clip(source):
+    # SetClippingLegacy repurposes the texture transform for panel-local bounds.
+    # Keep atlas UVs intact and apply coverage before the specialized fragment code.
+    return (source.replace("struct v2f {", "struct v2f { float2 panel : TEXCOORD1;")
+            .replace("float4 _MainTex_ST;", "float4 _MainTex_ST, _ClipSharpness;")
+            .replace("return o;", "o.panel = i.vertex.xy * _MainTex_ST.xy + _MainTex_ST.zw; return o;")
+            .replace("frag(v2f i) : SV_Target {", """frag(v2f i) : SV_Target {
+                float2 edge = (1.0 - abs(i.panel)) * _ClipSharpness.xy;
+                i.color.a *= saturate(min(edge.x, edge.y));
+               """))
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("out", type=Path)
+parser.add_argument("ripped", nargs="?", type=Path)
+parser.add_argument("--ios", action="store_true")
+args = parser.parse_args()
+out = args.out
+out.mkdir(parents=True, exist_ok=True)
 for n in names:
     op = n in OPAQUE
     if n in TEXT:
@@ -106,12 +124,24 @@ for n in names:
         one = PASS
     count = MULTIPASS if n.startswith(("Hidden/EB", "EB/")) else 1
     tpl = TPL.replace('_MainTex ("Texture", 2D) = "white" {}', '_MainTex ("Texture", 2D) = "white" {}\n        _MaskTex ("Mask", 2D) = "white" {}') if n in MASKED else TPL
-    f = out / (re.sub(r"[^A-Za-z0-9]+", "_", n) + ".shader")
-    ui_op = op and n.startswith("EBG/UI/")
-    f.write_text(tpl.format(name=n, queue="Transparent" if ui_op else ("Geometry" if op else "Transparent"),
-                            rt="Opaque" if op else "Transparent",
-                            passes=one * count, zw="Off" if (not op or ui_op) else "On",
-                            blend="Off" if op else "SrcAlpha One" if n in ADDITIVE else "SrcAlpha OneMinusSrcAlpha"))
+    variants = [n]
+    if n.endswith(" (SoftClip)"):
+        # UIDrawCall requests Hidden/ first. A generic fallback can end lookup early.
+        hidden = "Hidden/" + n
+        if args.ios:
+            variants.append(hidden)
+            one = soft_clip(one)
+            tpl = tpl.replace('        _Color (', '        _ClipSharpness ("Clip sharpness", Vector) = (1000,1000,0,0)\n        _Color (')
+        else:
+            # A shared output directory may still contain aliases from an iOS build.
+            (out / (re.sub(r"[^A-Za-z0-9]+", "_", hidden) + ".shader")).unlink(missing_ok=True)
+    for variant in variants:
+        f = out / (re.sub(r"[^A-Za-z0-9]+", "_", variant) + ".shader")
+        ui_op = op and n.startswith("EBG/UI/")
+        f.write_text(tpl.format(name=variant, queue="Transparent" if ui_op else ("Geometry" if op else "Transparent"),
+                                rt="Opaque" if op else "Transparent",
+                                passes=one * count, zw="Off" if (not op or ui_op) else "On",
+                                blend="Off" if op else "SrcAlpha One" if n in ADDITIVE else "SrcAlpha OneMinusSrcAlpha"))
 LIT = '''Shader "TFTF/LitTex"
 {
     Properties { _MainTex ("Texture", 2D) = "white" {} _Color ("Tint", Color) = (1,1,1,1) }
@@ -433,6 +463,14 @@ FX = r"""Shader "TFTF/AddFx"
 """
 (out / "TFTF_AddFx.shader").write_text(FX)
 
+PREFILTER = (r"""        // Opaque Metal surfaces can carry alpha 1 even below the glow threshold.
+        float peak = max(c.r, max(c.g, c.b));
+        float gate = saturate((peak - _BloomParams.x) / (1.0001 - _BloomParams.x));
+        return c.rgb * gate * (c.a + _BloomParams.y);
+""" if args.ios else r"""        float l = dot(c.rgb, float3(0.3, 0.5, 0.2));
+        return c.rgb * (c.a + saturate((l - _BloomParams.x) / (1.0001 - _BloomParams.x)) * _BloomParams.y);
+""")
+
 BLOOM = r"""Shader "TFTF/Bloom"
 {
     // Stand-in for the game's bloom post-FX (EBPostFXBloom runs on stub shaders). TftfBloom on the fight camera: 0 prefilter (rgb * glow mask in
@@ -446,8 +484,7 @@ BLOOM = r"""Shader "TFTF/Bloom"
     float3 pre(float2 uv)
     {
         float4 c = tex2D(_MainTex, uv);
-        float l = dot(c.rgb, float3(0.3, 0.5, 0.2));
-        return c.rgb * (c.a + saturate((l - _BloomParams.x) / (1.0001 - _BloomParams.x)) * _BloomParams.y);
+@PREFILTER@
     }
     float4 fragPre(v2f i) : SV_Target
     {
@@ -488,13 +525,13 @@ BLOOM = r"""Shader "TFTF/Bloom"
     Fallback Off
 }
 """
-(out / "TFTF_Bloom.shader").write_text(BLOOM)
-print(len(names), "shaders ->", out)
+(out / "TFTF_Bloom.shader").write_text(BLOOM.replace("@PREFILTER@\n", PREFILTER))
+print(len(list(out.glob("*.shader"))), "shaders ->", out)
 
 # --- also rewrite AssetRipper dummy shaders (white-output placeholders) in place, keeping GUIDs ---
-if len(sys.argv) > 2:
+if args.ripped:
     n = 0
-    for f in Path(sys.argv[2]).rglob("*.shader"):
+    for f in args.ripped.rglob("*.shader"):
         t = f.read_text(errors="replace")
         if "DummyShaderTextExporter" in t:
             f.write_text(TPL.format(name="Recovered/" + re.sub(r"[^A-Za-z0-9]+", "_", f.stem),
