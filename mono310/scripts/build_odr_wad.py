@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack on-demand-resource (ODR) bundles from a donor (9.2.0) APK into the
+"""Pack on-demand-resource (ODR) bundles and UI images from a donor (9.2.0) APK into the
 toc.wad / toc.zip / manifest.json layout expected by the 3.1.0 client's
 EB.Sparx.ODRManager.
 
@@ -11,6 +11,8 @@ Layout facts taken from the 3.1.0 decompile (decomp_firstpass/.../EB/Sparx):
     wad), "zip_size", "tocs"[{name}], "bundles"[{name, offset, deps}]
   * SparxZipEntry: "name", "offset" (UInt64, byte offset of the entry *data*
     inside the wad; 0 means "old pipeline", so it must be > 0), "index"
+  * RawData: SparxZipEntry plus "size". The client indexes the manifest's
+    raw entries by name both with and without the filename extension.
   * OpenWad: bundle name = FormatAssetBundleName(entry) = basename, lower-case,
     without ".assetbundle"; loaded with AssetBundle.LoadFromFile(wad, 0, offset)
     so wad entries must be STORED. Entries ending in "toc.txt" are handed to
@@ -175,6 +177,30 @@ def resolve_requests(requests, tocs):
     return rows
 
 
+# Match the launcher's OdrWadBuilder.RawPacks. These TOCs list loose images,
+# not AssetBundles. ODRManifest builds its extensionless lookup from "raw".
+IMAGE_PACKS = (
+    "portraits_odr", "dialogue_odr", "upgradeitems_odr", "redeemers_odr",
+    "gacha_odr", "questboard_odr", "fightlanding_odr", "chests_odr",
+    "cutscenes_odr", "misc_odr", "masks_odr", "ave_odr", "hc_odr",
+    "raidbuttonbanner_odr",
+)
+
+
+def write_images(apk, wad, sources):
+    for pack in IMAGE_PACKS:
+        toc = json.loads(apk.read("assets/%s/toc.txt" % pack))
+        for path in toc["files"]:
+            path = path.replace("\\", "/")
+            if (path.startswith("/") or ".." in path.split("/")
+                    or not path.lower().endswith((".png", ".jpg"))):
+                die("invalid image path: %s" % path)
+            key = "assets/assetpack/%s/%s" % (pack, path)
+            if key.lower() not in sources:
+                die("donor image missing: %s" % key)
+            wad.writestr(zinfo(path, zipfile.ZIP_STORED), apk.read(sources[key.lower()]))
+
+
 def build(args):
     packs = list(BASE_PACKS)
     packs += [c for c in CHARACTER_PACKS if c not in packs]
@@ -191,6 +217,7 @@ def build(args):
     os.makedirs(args.out, exist_ok=True)
     apk = zipfile.ZipFile(args.donor)
     names = set(apk.namelist())
+    sources = {n.lower(): n for n in apk.namelist()}
 
     tocs, bundle_src = {}, {}
     for pack in packs:
@@ -204,11 +231,9 @@ def build(args):
             rec = rewrite_bundle(rec)
             src = "assets/assetpack/" + rec["file"]
             if src not in names:
-                low = {n.lower(): n for n in names} if not hasattr(apk, "_lowmap") else apk._lowmap
-                apk._lowmap = low
-                if src.lower() in low:
-                    rec["file"] = low[src.lower()][len("assets/assetpack/"):]
-                    src = low[src.lower()]
+                if src.lower() in sources:
+                    rec["file"] = sources[src.lower()][len("assets/assetpack/"):]
+                    src = sources[src.lower()]
             if src not in names:
                 die("donor bundle missing: %s" % src)
             if bname in bundle_src:
@@ -235,15 +260,21 @@ def build(args):
                 _, src, fname = bundle_src[bname]
                 zw.writestr(zinfo(fname, zipfile.ZIP_STORED), apk.read(src))
                 entries.append((fname, "bundle", bname))
+        write_images(apk, zw, sources)
     os.replace(tmp, wad_path)
 
     with open(wad_path, "rb") as f:
         wad = f.read()
     wad_crc = binascii.crc32(wad) & 0xFFFFFFFF
     info = {}
+    images = []
     with zipfile.ZipFile(wad_path) as zr:
-        for zi in zr.infolist():
+        for index, zi in enumerate(zr.infolist()):
             info[zi.filename] = zi
+            if zi.filename.lower().endswith((".jpg", ".png")):
+                offset = data_offset(wad, zi.header_offset)
+                for name in dict.fromkeys((zi.filename, zi.filename.lower())):
+                    images.append(dict(name=name, index=index, offset=offset, size=zi.file_size))
     bundles_json, bundle_meta = [], []
     for ename, kind, bname in entries:
         if kind != "bundle":
@@ -270,6 +301,7 @@ def build(args):
             "size": len(wad), "crc": wad_crc, "zip_size": zip_size,
             "tocs": [{"name": e[0]} for e in entries if e[1] == "toc"],
             "bundles": bundles_json,
+            "raw": images,
         }],
     }]}}
     man_path = os.path.join(args.out, "manifest.json")
@@ -323,7 +355,7 @@ def selftest(args):
         check(isinstance(build_.get(k), t), "build.%s type" % k)
     w = build_["manifest"][0]
     for k, t in (("name", str), ("url", str), ("filename", str), ("size", int), ("crc", int),
-                 ("zip_size", int), ("tocs", list), ("bundles", list)):
+                 ("zip_size", int), ("tocs", list), ("bundles", list), ("raw", list)):
         check(isinstance(w.get(k), t), "wad.%s type" % k)
     with open(wad_path, "rb") as f:
         wad = f.read()
@@ -343,6 +375,23 @@ def selftest(args):
             if zi.filename.endswith(".assetbundle"):
                 byname[os.path.basename(zi.filename)[:-len(".assetbundle")].lower()] = zi
         names = set(zw.namelist())
+        raw = {r["name"]: r for r in w.get("raw", [])}
+        check(len(raw) == len(w.get("raw", [])), "duplicate raw image alias")
+        for index, zi in enumerate(zw.infolist()):
+            if not zi.filename.lower().endswith((".jpg", ".png")):
+                continue
+            offset = data_offset(wad, zi.header_offset)
+            for name in {zi.filename, zi.filename.lower()}:
+                check(raw.get(name) == dict(name=name, index=index, offset=offset, size=zi.file_size),
+                      "bad raw image entry: %s" % name)
+        # Exercise the extensionless, case-sensitive paths used by UITextureRef.
+        image_paths = {os.path.splitext(name)[0] for name in raw}
+        for button in ("FightStoryImgLrg", "FightStoryImgSml", "FightEventImgLrg",
+                       "FightEventImgSml", "FightFightDailyImgSml", "FightRaidsImg",
+                       "FightVersusImg", "FightAllianceImg", "AllianceJoinImg"):
+            for tier in ("HD", "SD"):
+                key = "fightlanding/%s_%s" % (button, tier)
+                check(key in image_paths, "missing fight button: %s" % key)
         for t in w["tocs"]:
             check(t["name"] in names, "toc %s missing" % t["name"])
             toc = json.loads(zw.read(t["name"]).decode("utf-8"))
@@ -370,8 +419,8 @@ def selftest(args):
     if errs:
         print("SELFTEST FAILED:\n  " + "\n  ".join(errs))
         return 1
-    print("selftest OK: %d bundles, %d tocs, %d toc paths, wad %d bytes" % (
-        len(mb), len(w["tocs"]), len(paths), len(wad)))
+    print("selftest OK: %d bundles, %d tocs, %d toc paths, %d images, wad %d bytes" % (
+        len(mb), len(w["tocs"]), len(paths), len({r["index"] for r in raw.values()}), len(wad)))
     return 0
 
 

@@ -23,10 +23,9 @@ Known rough edges (cosmetic or untested):
 - Materials of the donor PBR family are replaced at runtime by a simple lit placeholder shader
   (`TFTF/LitTex`), so robots and terrain look flatter than the original; some unlit black
   hexes remain on the quest board; a warm tint comes from the placeholder time-of-day globals.
-- Some UI atlas art (fight-mode buttons) is missing and draws black.
 - A debug component (`TftfDiag`, logs cameras/renderers every 15 s) is still compiled in.
 - Only the first story acts have been exercised; other themes' bundles are packed but unverified.
-- The first launch downloads a generated WAD of roughly 400 MB once from the static server.
+- The first launch downloads a generated WAD of roughly 446 MB compressed from the static server.
 - Verified with the tool versions listed below on one Linux machine; other setups may need
   small path fixes.
 
@@ -103,16 +102,21 @@ Hub Personal license is rejected in `-batchmode`; set `TFTF_UNITY_BATCH=1` with 
 
 ## Running on a device
 
+For a standalone client built before loose UI images were included, run
+`bash mono310/run.sh wad` with the same work directory and donor APK. This rebuilds
+the manifest and archive together without recompiling Unity. The launcher already
+packs these images during installation.
+
 ```bash
-TFTF_ODR_DIR=build/mono310/odr HTTP_PORT=8081 legible run Server/run_local.lbl
+TFTF_TUTORIAL_BLOCKLIST= TFTF_ODR_DIR=build/mono310/odr HTTP_PORT=8081 legible run Server/run_local.lbl
 TFTF_ODR_DIR=build/mono310/odr PORT=8090 python3 Server/odr_static_server.py
 adb reverse tcp:8080 tcp:8081; adb reverse tcp:8090 tcp:8090
 adb install -r build/mono310/3.1.0-recompiled-armv7.apk
 ```
 
 Grant storage permission when asked, tap Play (the splash becomes interactive after about
-50 s), then FIGHT! -> Solo Missions -> Story. Set `TFTF_TUTORIAL_BLOCKLIST=` (empty) so every
-tutorial request succeeds on the mono310 profile.
+50 s), then FIGHT! -> Solo Missions -> Story. Leave `TFTF_CLIENT_PROFILE` unset so
+the server uses the build number for the ODR manifest and dynamic tutorial responses.
 
 ## Layout
 
@@ -124,7 +128,8 @@ tutorial request succeeds on the mono310 profile.
   anchors of a few lines; replacements are newly written). `scripts/repairs.json` stores only
   file names, line numbers and repair kinds.
 - `scripts/gen_shaders.py`, `unity/shaders/` - newly authored placeholder shaders.
-- `scripts/build_odr_wad.py` - repacks bundles from the 9.2.0 APK into the on-demand WAD.
+- `scripts/build_odr_wad.py` - repacks bundles and loose UI images from the 9.2.0 APK.
+  Its self-test checks raw image offsets, sizes, ZIP indices and HD/SD fight-menu paths.
 - `scripts/rip_assets.py`, `convert_audio.py`, `closure_split.py` - rip wrapper, audio
   conversion, and a detector for a decompiler closure defect.
 - `unity/Recompile310Build.cs`, `unity/Packages/manifest.json` - Unity build glue.
