@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.1.3](#113)
 - [1.1.2](#112)
 - [1.1.1](#111)
 - [1.1](#11)
@@ -38,6 +39,11 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.1.3
+
+- iOS uses a dedicated shader for map paths and separate lighting for terrain and fighters.
+- Updated sky textures, rating backgrounds and foreground visibility during combat.
 
 ## 1.1.2
 

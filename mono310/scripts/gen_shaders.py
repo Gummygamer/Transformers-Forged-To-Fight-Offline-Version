@@ -214,7 +214,8 @@ PBR = r"""Shader "TFTF/PbrLite"
         _Base2ST ("colour layer tiling", Vector) = (1,1,0,0)
         _MaskST ("mask tiling", Vector) = (1,1,0,0)
         _Blend ("mask offset, remap, colour layer on, world uv", Vector) = (0,1,0,0)
-        _LmOn ("baked arena lightmap on uv2 (donor LIGHTMAP_ON)", Float) = 0
+@ios@        _BoardSurface ("Board ground or fringe", Float) = 0
+@end@        _LmOn ("baked arena lightmap on uv2 (donor LIGHTMAP_ON)", Float) = 0
     }
     SubShader
     {
@@ -232,7 +233,7 @@ PBR = r"""Shader "TFTF/PbrLite"
             #include "AutoLight.cginc"
             struct appdata_t { float4 vertex : POSITION; float3 normal : NORMAL; float2 texcoord : TEXCOORD0; float2 texcoord1 : TEXCOORD1; };
             struct v2f { float4 pos : SV_POSITION; float3 n : TEXCOORD1; float2 uv : TEXCOORD0; float3 wp : TEXCOORD2; SHADOW_COORDS(3) float2 uvRaw : TEXCOORD4; float2 uvLm : TEXCOORD5; };
-            sampler2D _TftfLm; float _TftfLmOn, _LmOn;
+            sampler2D _TftfLm; float _TftfLmOn, _LmOn@ios@, _BoardSurface, _TftfFrontDepth@end@;
             sampler2D _CompTex; float _CompOn, _EmisCompOn; sampler2D _MainTex, _NormalTex, _MetalTex, _RoughTex, _AoTex, _EmisTex, _Base2Tex, _MaskTex; float4 _Base2ST, _MaskST, _Blend, _CompST, _NormalST, _EmisTex_ST; float _NmMetal;
             fixed4 _Color, _EmisColor; float4 _MainTex_ST, _Flags; float _MetalAmt, _RoughAmt; float4 _TftfLightDir; float _TftfDebug; float4 _TftfTune; float4 _TftfGrade; float _IsSkinned; float4 _TftfRobot; float4 _TftfSky; float _EmisOver, _EmisRamp, _TftfGlowOn, _TftfEmissiveBloomOnly; float4 _EmisPulse; float _TftfEmis;
             v2f vert(appdata_t v)
@@ -253,7 +254,10 @@ PBR = r"""Shader "TFTF/PbrLite"
             }
             fixed4 frag(v2f i) : SV_Target
             {
-                // terrain (EB/PBRTerrain): textures are projected from the world position, tiled per metre
+@ios@                // Only near, upright scenery should disappear between the fight camera and the bots.
+                if (_TftfFrontDepth > 0 && _IsSkinned < 0.5 && abs(normalize(i.n).y) < 0.7)
+                    clip(dot(UNITY_MATRIX_V[2].xyz, _WorldSpaceCameraPos - i.wp) - _TftfFrontDepth);
+@end@                // terrain (EB/PBRTerrain): textures are projected from the world position, tiled per metre
                 float2 uv = _Blend.w > 0.5 ? i.wp.xz * _MainTex_ST.xy + _MainTex_ST.zw : i.uv;
                 float2 uvR = _Blend.w > 0.5 ? i.wp.xz : i.uvRaw;
                 float3 n = normalize(i.n);
@@ -324,7 +328,19 @@ PBR = r"""Shader "TFTF/PbrLite"
                     return fixed4(o, 1);
                 }
                 float3 col = direct + diff * lm.rgb * 4 * sun * 0.5 + (diff * ambient * G.x + env + rim * G.y * float3(0.20, 0.23, 0.30)) * aoL + back * G.y * float3(0.55, 0.62, 0.80) * (diff + spec0) * 1.6;
-                // atmospheric haze: far geometry fades into the arena's sky colour (the original arenas are hazy and moody)
+@ios@                // Retain detail in dark polished armour without lifting the arena or emissive panels.
+                if (_TftfRobot.z > 0 && _IsSkinned > 0.5)
+                {
+                    float strip = pow(saturate(1 - abs(r.y - 0.36)), 6);
+                    col += (0.025 + 0.18 * strip) * (1 - rough * 0.65) * aoL * float3(0.74, 0.85, 1);
+                }
+                // Quest ground has no arena lightmap. Use a diffuse sky fill instead of the combat key light.
+                if (_BoardSurface > 0.5)
+                {
+                    float3 boardLight = float3(0.25, 0.38, 0.46) * (0.48 + 0.52 * hemi) + nl * 0.18;
+                    col = alb * boardLight;
+                }
+@end@                // atmospheric haze: far geometry fades into the arena's sky colour (the original arenas are hazy and moody)
                 float fd = distance(_WorldSpaceCameraPos, i.wp);
                 float fogK = saturate((fd - 30) / 260) * _TftfTune.z;
                 col = lerp(col, skyUp * 1.5 + float3(0.02, 0.015, 0.01), fogK);
@@ -338,7 +354,8 @@ PBR = r"""Shader "TFTF/PbrLite"
                 float pulse = 1 + sin(_Time.z * _EmisPulse.y) * _EmisPulse.x;
                 float3 emissionSample = _CompOn > 0.5 || _EmisCompOn > 0.5 ? comp.bbb : tex2D(_EmisTex, i.uvRaw * _EmisTex_ST.xy + _EmisTex_ST.zw).rgb;
                 float3 emap = pow(max(emissionSample * emissionSample * ecol * ecol, 0), _EmisRamp > 0 ? _EmisRamp : 1) * pulse * _EmisOver * (_TftfEmis > 0 ? _TftfEmis : 1);
-                col += emap;
+@ios@                if (_BoardSurface > 0.5) emap = 0;
+@end@                col += emap;
                 // alpha = glow mask for TFTF/Bloom on the fight camera (TftfBloom sets _TftfGlowOn only while it renders)
                 float glow = dot(emap, float3(0.3, 0.5, 0.2)) * 0.9;
                 if (_TftfEmissiveBloomOnly < 0.5) glow += saturate(dot(col, float3(0.3, 0.5, 0.2)) - 1.6) * 0.25;
@@ -370,11 +387,14 @@ PBR = r"""Shader "TFTF/PbrLite"
     Fallback Off
 }
 """
-board = out / "TFTF_BoardPortrait.shader"
-if args.ios:
-    board.write_text((Path(__file__).resolve().parents[1] / "unity/shaders/TftfBoardPortrait.shader").read_text())
-else:
-    board.unlink(missing_ok=True)
+# Strip Metal-only branches entirely on other targets, including the fragment discard.
+PBR = re.sub(r"@ios@(.*?)@end@", r"\1" if args.ios else "", PBR, flags=re.S)
+for suffix in ("BoardPortrait", "BoardPath"):
+    board = out / ("TFTF_" + suffix + ".shader")
+    if args.ios:
+        board.write_text((Path(__file__).resolve().parents[1] / "unity/shaders" / ("Tftf" + suffix + ".shader")).read_text())
+    else:
+        board.unlink(missing_ok=True)
 (out / "TFTF_PbrLite.shader").write_text(PBR)
 (out / "TFTF_DonorProperties.shader").write_text(
     (Path(__file__).resolve().parents[1] / "unity/shaders/TftfDonorProperties.shader").read_text())

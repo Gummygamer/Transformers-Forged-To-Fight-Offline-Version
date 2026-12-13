@@ -422,7 +422,7 @@ public class TftfDiag : MonoBehaviour
 			catch (System.Exception) { }
 			Shader.SetGlobalVector("_TftfTune", new Vector4(cur[0], cur[1], cur[6], cur[7]));
 			Shader.SetGlobalVector("_TftfGrade", new Vector4(cur[2], cur[3], cur[4], cur[5]));
-			Shader.SetGlobalVector("_TftfRobot", inFight ? new Vector4(Application.platform == RuntimePlatform.IPhonePlayer ? 1.35f : 1f, 1f, 0f, 0f) : new Vector4(RobotMenuExposure, RobotMenuSat, 0f, 0f));
+			Shader.SetGlobalVector("_TftfRobot", inFight ? new Vector4(Application.platform == RuntimePlatform.IPhonePlayer ? 1.35f : 1f, 1f, Application.platform == RuntimePlatform.IPhonePlayer ? 1f : 0f, 0f) : new Vector4(RobotMenuExposure, RobotMenuSat, 0f, 0f));
 			Texture lmTex = inFight ? ArenaLightmap() : null;
 			Shader.SetGlobalFloat("_TftfLmOn", lmTex == null ? 0f : lmTex.name.Contains("Forward_Environment") ? 2f : 1f);
 			if (lmTex != null) Shader.SetGlobalTexture("_TftfLm", lmTex);
@@ -494,6 +494,12 @@ public class TftfDiag : MonoBehaviour
 				if (m == null || m.shader == null) continue;
 				if (m.name.EndsWith("_swap")) continue;      // already a stand-in
 				string n = m.shader.name;
+				if (Application.platform == RuntimePlatform.IPhonePlayer && m.name.StartsWith("bosscard_info"))
+				{
+					// Keep the card's authored dark background, _MainTex and _Color.
+					if (n != "EBG/UI/Opaque") m.shader = ShaderFallback.Find("EBG/UI/Opaque");
+					continue;
+				}
 				// the blob "contact shadow" quads under the feet and hips use an opaque white-on-black mask on Windows/iOS stand-in shaders;
 				// Android with native 9.2.0 shaders renders real ContactShadow cleanly.
 				if ((Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.IPhonePlayer) && n == "EB/Misc/ContactShadow") { if (r.enabled) r.enabled = false; continue; }
@@ -508,11 +514,17 @@ public class TftfDiag : MonoBehaviour
 				{
 					string rn = r.name;
 					if (rn.Contains("LightMerged") || rn.Contains("Arealight") || rn.Contains("LensFlare") || rn.Contains("Shadow")) continue;
-					if (rn == "Sky" || m.name.StartsWith("skybox"))
+					if (rn == "Sky" || m.name.StartsWith("skybox") || (Application.platform == RuntimePlatform.IPhonePlayer && m.name.Contains("_skybox_")))
 					{
 						// the sky dome's donor shader did not compile (magenta sky): its own texture on an unlit background shader
 						if (_skyShader == null) _skyShader = ShaderFallback.Find("TFTF/SkyLite");
 						Texture skyTex = m.HasProperty("_base_tex") ? m.GetTexture("_base_tex") : null;
+						if (Application.platform == RuntimePlatform.IPhonePlayer && skyTex == null)
+						{
+							Material skySource = ReadDonorProperties(m, true);
+							if (skySource.HasProperty("_base_tex")) skyTex = skySource.GetTexture("_base_tex");
+							if (skySource != m) Object.Destroy(skySource);
+						}
 						if (skyTex == null)
 						{
 							// a material whose shader failed exposes no properties: find the dome's texture by name (skybox_0 day, _1 night, _2 sandstorm)
@@ -541,13 +553,17 @@ public class TftfDiag : MonoBehaviour
 				string texProp = null;
 				foreach (string pn in prefs) { if (props.HasProperty(pn)) { tex = props.GetTexture(pn); if (tex != null) { texProp = pn; break; } } }
 				if (tex == null) foreach (string pn in props.GetTexturePropertyNames()) { if (pn.Contains("emissive") || pn.Contains("damage") || pn.Contains("translucency") || pn.Contains("normal") || pn.Contains("composite") || pn.Contains("metallic") || pn.Contains("roughness") || pn.Contains("_ao")) continue; Texture t = props.GetTexture(pn); if (t != null) { tex = t; break; } }
+				bool ios = Application.platform == RuntimePlatform.IPhonePlayer;
+				bool fringe = ios && (r.name.StartsWith("qb_terrain_fringe") || r.name == "terrain-fringe");
+				if (ios && tex != null && tex.name.StartsWith("qb_primordial_ground")) boardTerrain = projected = true;
 				bool tftfFx = _fxShader != null && (m.renderQueue >= 2500 || m.name.StartsWith("fx_"));     // glow cards, trails, hit/special effects
 				Material nm = new Material(tftfFx ? _fxShader : _swapShader);
 				nm.name = m.name + "_swap";
 				if (tex != null) nm.mainTexture = tex;
 				// keep the texture's tiling: terrain materials tile by world units (0.035 per metre), which the default 1 turned into noise
 				if (texProp != null) { nm.mainTextureScale = props.GetTextureScale(texProp); nm.mainTextureOffset = props.GetTextureOffset(texProp); }
-				nm.color = boardTerrain ? new Color(0.82f, 0.82f, 0.82f, 1f) : Color.white;
+				nm.color = fringe && props.HasProperty("_base_col") ? props.GetColor("_base_col") : Color.white;
+				if ((fringe || boardTerrain) && nm.HasProperty("_BoardSurface")) nm.SetFloat("_BoardSurface", 1f);
 				if (nm.HasProperty("_Blend") && projected) nm.SetVector("_Blend", new Vector4(0f, 1f, 0f, 1f));      // world-projected terrain
 				if (nm.HasProperty("_IsSkinned")) nm.SetFloat("_IsSkinned", r is SkinnedMeshRenderer ? 1f : 0f);
 				if (nm.HasProperty("_Base2Tex") && props.HasProperty("_base2_tex") && props.HasProperty("_mask_tex") && props.GetTexture("_base2_tex") != null && props.GetTexture("_mask_tex") != null)
@@ -915,12 +931,45 @@ public class TftfBloom : MonoBehaviour
 	private static Material _mat;
 	private static bool _logged;
 
+	#if UNITY_IOS
+	private SkinnedMeshRenderer[] _actors;
+	private float _refreshActors;
+	private void SetForegroundDepth()
+	{
+		// Cache candidates, but project current bounds every frame as the camera pans.
+		if (_actors == null || Time.unscaledTime >= _refreshActors)
+		{
+			_actors = Object.FindObjectsOfType<SkinnedMeshRenderer>();
+			_refreshActors = Time.unscaledTime + 0.5f;
+		}
+		Camera cam = GetComponent<Camera>();
+		float nearest = float.PositiveInfinity;
+		foreach (SkinnedMeshRenderer actor in _actors)
+		{
+			if (!actor || !actor.enabled || !actor.gameObject.activeInHierarchy) continue;
+			if ((cam.cullingMask & (1 << actor.gameObject.layer)) == 0) continue;
+			Vector3 p = cam.WorldToViewportPoint(actor.bounds.center);
+			if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1 || p.z <= 0) continue;
+			nearest = Mathf.Min(nearest, p.z);
+		}
+		Shader.SetGlobalFloat("_TftfFrontDepth", float.IsInfinity(nearest) ? 0f : nearest * 0.65f);
+	}
+#endif
 	private void OnPreRender()
 	{
+#if UNITY_IOS
+		SetForegroundDepth();
+#endif
 		Shader.SetGlobalFloat("_TftfGlowOn", Amount > 0f ? 1f : 0f);
 		if (AuthoredMasks) Shader.SetGlobalFloat("_TftfEmissiveBloomOnly", 1f);
 	}
-	private void OnPostRender() { Shader.SetGlobalFloat("_TftfGlowOn", 0f); }
+	private void OnPostRender()
+	{
+		Shader.SetGlobalFloat("_TftfGlowOn", 0f);
+#if UNITY_IOS
+		Shader.SetGlobalFloat("_TftfFrontDepth", 0f);
+#endif
+	}
 
 	private static void Blur(RenderTexture a, RenderTexture b)
 	{
@@ -956,6 +1005,13 @@ public class TftfBloom : MonoBehaviour
 }
 """)
     if os.environ.get("TFTF_TARGET") == "ios":
+        anchor = "_PathMaterial = obj3 as Material;"
+        replace_in(main, "Quests/Presentation/GameboardBuilder.cs", anchor,
+                   anchor + '\n                if (_PathMaterial != null) _PathMaterial.shader = ShaderFallback.Find("TFTF/BoardPath");',
+                   "iOS path atlas and vertex colours")
+        anchor = "_builder.SetMode(QuestCameraController.eCAMERA_MODE.Action);"
+        replace_in(main, "Quests/Presentation/Gameboard.cs", anchor,
+                   anchor + "\n                TftfDiag.SwapPbr(gameObject);", "iOS rebind board on resume")
         # The material instance must expose both slots before the asynchronous texture callbacks.
         for field in ("_portraitMat", "_versusPortraitMat"):
             assignment = field + " = meshRenderer.material;"

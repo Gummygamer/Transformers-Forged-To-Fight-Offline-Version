@@ -21,7 +21,7 @@ class IosShaders(unittest.TestCase):
             clips = {name for name in default if name.endswith("_SoftClip_.shader")}
             self.assertTrue(clips)
             fonts = {"Hidden_Unlit_Text_SoftClip_.shader", "Hidden_TFTF_Text_SoftClip_.shader"}
-            self.assertEqual(ios.keys() - default.keys(), fonts | {"TFTF_BoardPortrait.shader"} | {"Hidden_" + n for n in clips})
+            self.assertEqual(ios.keys() - default.keys(), fonts | {"TFTF_BoardPortrait.shader", "TFTF_BoardPath.shader"} | {"Hidden_" + n for n in clips})
             for font in ("Unlit/Text", "TFTF/Text"):
                 source = ios["Hidden_" + font.replace("/", "_") + "_SoftClip_.shader"]
                 self.assertEqual(source, ios["GUI_Text_Shader_SoftClip_.shader"].replace(
@@ -34,6 +34,12 @@ class IosShaders(unittest.TestCase):
                 self.assertIn("i.color.a *= saturate(min(edge.x, edge.y))", source)
                 self.assertEqual(source.split("CGPROGRAM")[0].split("Blend ")[-1],
                                  default[name].split("CGPROGRAM")[0].split("Blend ")[-1])
+            for key in ("_BoardSurface", "_TftfFrontDepth"):
+                self.assertIn(key, ios["TFTF_PbrLite.shader"])
+                self.assertNotIn(key, default["TFTF_PbrLite.shader"])
+            path = ios["TFTF_BoardPath.shader"]
+            self.assertIn("v.color * _Color", path)
+            self.assertIn("_UVScroll.xy", path)
             board = ios["TFTF_BoardPortrait.shader"]
             self.assertIn("tex2D(_SecondTex, i.uv)", board)
             self.assertIn("lerp(face, frame.rgb, frame.a)", board)
