@@ -35,7 +35,10 @@ def main(data_dir, dump_path, tmpl_path, out_path):
     for o in dump.objects:
         if o.type.name == "MonoBehaviour":
             m = o.read()
-            sc = m.m_Script.deref().read()
+            try:
+                sc = m.m_Script.deref().read()
+            except FileNotFoundError:          # built-in scripts live in "unity default resources"
+                continue
             db[(sc.m_AssemblyName, sc.m_Namespace, sc.m_ClassName)] = finalize(script_tree(o.assets_file.types[o.type_id].node))
     base_only = finalize(clone(engine(114)))
     log("script layouts", len(db))
