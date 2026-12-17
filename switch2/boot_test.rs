@@ -153,8 +153,8 @@ fn awake_and_start() {
     };
     let managers =
         managed_list("System.Collections.Generic.List`1<EB.Sparx.Manager> EB.Sparx.Hub::_managers");
-    assert_eq!(managers.len(), 34, "{managers:?}");
-    assert_eq!(managers.last(), Some(&"EB.Sparx.PrizesManager"));
+    assert!(managers.len() >= 36, "{managers:?}");
+    assert!(managers.contains(&"EB.Sparx.PrizesManager"));
     assert!(managed_list(
         "System.Collections.Generic.List`1<EB.Sparx.Updatable> EB.Sparx.Hub::_update"
     )

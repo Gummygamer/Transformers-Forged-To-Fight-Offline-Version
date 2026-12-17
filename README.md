@@ -12,3 +12,6 @@ Android APK with the Unity 2020 toolchain, against a local revival server.
 Earlier tracks (9.2 IL2CPP native-hook patcher, Android patcher app, PVP host, StoryPort,
 net relays, Ghidra/RE notes) were retired from the tree and remain in git history before the
 commit that removed them.
+
+An experimental [Switch 2 homebrew prototype](switch2/README.md) plays the Act 1 fixture with standalone 2D combat.
+The [native port diagnostic](switch2/README.md#full-port-work) uses a separate Rust scene runtime and the original APK.
