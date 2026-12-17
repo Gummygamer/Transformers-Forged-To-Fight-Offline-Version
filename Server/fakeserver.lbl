@@ -440,6 +440,7 @@ end
 
 function supported_quest_qid(qid: text): boolean
   intent: check whether a quest has an authored board in this server
+  if gamedata.is_daily(qid) then return daily_missions_enabled() end
   qid == "1.1.1" or qid == gamedata.challenge_qid() or qid == gamedata.custom_story_qid() or qid == gamedata.custom_story_act2_qid() or qid == gamedata.custom_story_act3_qid() or qid == gamedata.custom_story_standalone_qid() or qid == gamedata.custom_story_motormaster_qid()
 end
 
@@ -2381,7 +2382,7 @@ end
 function saved_team_envelope(team_id: text, heroes: a list of text): text
   intent: encode
   let active_team_id: text = if starts_with(team_id, "PVP") then "arena_versus" else "1.1.1-" ++ team_id end
-  let active_teams: a list of Json = if starts_with(team_id, "PVP") then [gamedata.build_active_team(active_team_id, heroes)] else [gamedata.build_active_team(active_team_id, heroes), gamedata.build_active_team(gamedata.custom_story_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_act2_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_act3_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_standalone_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_motormaster_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.challenge_qid() ++ "-0", heroes)] end
+  let active_teams: a list of Json = if starts_with(team_id, "PVP") then [gamedata.build_active_team(active_team_id, heroes)] else concat([gamedata.build_active_team(active_team_id, heroes), gamedata.build_active_team(gamedata.custom_story_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_act2_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_act3_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_standalone_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.custom_story_motormaster_qid() ++ "-0", heroes), gamedata.build_active_team(gamedata.challenge_qid() ++ "-0", heroes)], gamedata.daily_teams(heroes)) end
   spaced_envelope(jsonout.json_obj([jsonout.json_pair("updates", jsonout.json_obj([jsonout.json_pair("savedTeams", jsonout.json_list([gamedata.build_saved_team(team_id, heroes)])), jsonout.json_pair("activeTeams", jsonout.json_list(active_teams))])), jsonout.json_pair("deletes", jsonout.json_obj([]))]))
 end
 
@@ -3704,11 +3705,42 @@ else
 end
 end
 
+function catalog_body(file: text): text
+  intent: update the three Mono catalog surfaces even when profile overlays bypass dynamic routing
+  let body: text = advertised_canned_body(read_file(file))
+  let direct: boolean = ends_with(file, "__quests_quest-list.mono310.json") or ends_with(file, "__quests_quest-list.json")
+  if not direct and not ends_with(file, "__account_data.mono310.json") and not ends_with(file, "__autorefresh_quests_refresh.mono310.json") then return body end
+  daily_catalog(body, direct, ends_with(file, "__autorefresh_quests_refresh.mono310.json"))
+end
+
+function daily_missions_enabled(): boolean
+  intent: report whether the Android launcher found the optional daily missions add-on
+  unwrap_or(env_get("TFTF_DAILY_MISSIONS"), "1") != "0"
+end
+
+function daily_catalog(body: text, direct: boolean, refresh: boolean): text
+  intent: add both daily missions and refresh the catalog at the next UTC midnight
+  if not daily_missions_enabled() then return body end
+  let doc: Json = jsonout.parse_json(body)
+  let result: Json = jsonout.obj_get(doc, "result")
+  let sets: Json = if direct then result else jsonout.obj_get(result, "quests") end
+  let now: integer = current_time_ms() / 1000
+  let day: integer = now / 86400
+  let catalog: Json = jsonout.json_list(concat(jsonout.list_items(sets), [gamedata.daily_set(day, 1), gamedata.daily_set(day, 2)]))
+  mutable updated: Json = if direct then catalog else jsonout.obj_set(result, "quests", catalog) end
+  if refresh then
+    let remaining: integer = (day + 1) * 86400 - now
+    set updated = jsonout.obj_set(updated, "check", jsonout.json_text("hash_quests_310_" ++ to_text(day)))
+    set updated = jsonout.obj_set(updated, "refresh", jsonout.json_int(if remaining < 3600 then remaining else 3600 end))
+  end
+  jsonout.encode_compact(jsonout.obj_set(doc, "result", updated))
+end
+
 public function resolve_response(method: text, path: text): ResponseChoice
   intent: response
   let exact: text = profile_variant(resp_path_for(method, path), client_profile(path))
   if file_exists(exact) then
-  ResponseChoice { source: "canned " ++ file_name(exact), body: advertised_canned_body(read_file(exact)) }
+  ResponseChoice { source: "canned " ++ file_name(exact), body: catalog_body(exact) }
 else
   let rules_path: text = path_join(resp_dir(), "_prefix_rules.json")
   if file_exists(rules_path) then
@@ -3810,7 +3842,7 @@ function choose_response(req: Request, path: text): ResponseChoice
   if odr != "" then
   ResponseChoice { source: "canned odr_dir/manifest.json", body: odr }
 else if overlay != "" then
-  ResponseChoice { source: "canned overlay/" ++ file_name(overlay), body: advertised_canned_body(read_file(overlay)) }
+  ResponseChoice { source: "canned overlay/" ++ file_name(overlay), body: catalog_body(overlay) }
 else if generated == "" then
   resolve_response(req.method, path)
 else

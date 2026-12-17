@@ -413,6 +413,53 @@ function test_final_boss_win_completes_the_quest_and_a_loss_does_not(base: text,
   lost_ok and won_ok and boss_move.status == "200" and contains_text(boss_won.body, "battlecomplete") and contains_text(boss_won.body, "questcomplete")
 end
 
+function test_daily_walk(base: text, port: integer): boolean
+  intent: test both daily routes from the catalog used on the phone
+  let catalog: Json = result(http_get(base, port, "/quests/quest-list"))
+  let userdata: HttpReply = http_get(base, port, "/bcg/getUserData")
+  mutable patrol: boolean = false
+  mutable expedition: boolean = false
+  for entry in jsonout.list_items(catalog) do
+    if jsonout.as_text(jsonout.obj_get(entry, "category")) == "Daily" then
+      let summary: Json = first_item(jsonout.obj_get(entry, "availableQuests"))
+      let qid: text = jsonout.as_text(jsonout.obj_get(summary, "id"))
+      if not gamedata.is_daily(qid) or not contains_text(userdata.body, qid ++ "-0") then return false end
+      let count: integer = jsonout.as_int(jsonout.obj_get(summary, "walkableCount"))
+      if count == 7 then set patrol = walk_daily_path(base, port, qid, 6) end
+      if count == 11 then set expedition = walk_daily_path(base, port, qid, 10) end
+    end
+  end
+  patrol and expedition
+end
+
+function daily_fight(base: text, port: integer, qid: text, dy: integer, boss: boolean): boolean
+  intent: move to the next encounter and check for completion only on the boss
+  let move: HttpReply = post(base, port, "/quests/quest-movedir/" ++ qid ++ "-0/1/" ++ to_text(dy), "\{\}")
+  if not contains_text(move.body, "battleEnemy") then return false end
+  let win: HttpReply = post(base, port, "/matches/resolve-match/quests_fight", "\{\"results\":\{\"result\":\"WON\"\},\"qid\":\"" ++ qid ++ "-0\"\}")
+  if not contains_text(win.body, "battlecomplete") or contains_text(win.body, "questcomplete") != boss then return false end
+  true
+end
+
+function walk_daily_path(base: text, port: integer, qid: text, expected: integer): boolean
+  intent: follow every advertised point and resolve its battle
+  let begin: Json = result(post(base, port, "/quests/quest-begin/" ++ qid, "\{\}"))
+  let map: Json = jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(begin, "activeQuests"), qid), "map")
+  let path: Json = unwrap_or(get(jsonout.list_items(jsonout.obj_get(map, "pathData")), 0), jsonout.json_obj([]))
+  mutable previous: integer = 5
+  mutable fights: integer = 0
+  for point in jsonout.list_items(jsonout.obj_get(path, "path")) do
+    let x: integer = jsonout.as_int(jsonout.obj_get(point, "x"))
+    let y: integer = jsonout.as_int(jsonout.obj_get(point, "y"))
+    if x > 0 then
+      if not daily_fight(base, port, qid, y - previous, x == expected) then return false end
+      set fights = fights + 1
+    end
+    set previous = y
+  end
+  fights == expected
+end
+
 function run_walks(base: text, port: integer, started: HarnessStart): nothing
   intent: run the walk tests against the started server and clean up
   let walk: boolean = test_begin_then_walks_through_patrol_to_scout(base, port)
@@ -420,11 +467,12 @@ function run_walks(base: text, port: integer, started: HarnessStart): nothing
   let custom: boolean = test_custom_story_walks_from_intro_dialogue_through_bludgeon_starscream_to_ironhide_then_act2_kickback_mirage_and_bumblebee(base, port)
   let branches: boolean = test_custom_story_act3_branches_from_jazz_to_grindor_or_ironhide_then_bludgeon(base, port)
   let boss: boolean = test_final_boss_win_completes_the_quest_and_a_loss_does_not(base, port)
+  let daily: boolean = test_daily_walk(base, port)
   stop_server(started.pid)
   reset_state()
   shell_exec("rm -rf -- " ++ base)
-  let failed: integer = report("test_begin_then_walks_through_patrol_to_scout", walk) + report("test_both_quest_enemies_resolve_to_their_shipped_assets", assets) + report("test_custom_story_walks_from_intro_dialogue_through_bludgeon_starscream_to_ironhide_then_act2_kickback_mirage_and_bumblebee", custom) + report("test_final_boss_win_completes_the_quest_and_a_loss_does_not", boss) + report("test_custom_story_act3_branches_from_jazz_to_grindor_or_ironhide_then_bludgeon", branches)
-  print(to_text(5 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  let failed: integer = report("daily patrol and expedition", daily) + report("test_begin_then_walks_through_patrol_to_scout", walk) + report("test_both_quest_enemies_resolve_to_their_shipped_assets", assets) + report("test_custom_story_walks_from_intro_dialogue_through_bludgeon_starscream_to_ironhide_then_act2_kickback_mirage_and_bumblebee", custom) + report("test_final_boss_win_completes_the_quest_and_a_loss_does_not", boss) + report("test_custom_story_act3_branches_from_jazz_to_grindor_or_ironhide_then_bludgeon", branches)
+  print(to_text(6 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 

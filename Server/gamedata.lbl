@@ -1031,6 +1031,139 @@ public function custom_story_motormaster_qid(): text
   "2.4.1"
 end
 
+public function daily_qid(day: integer, mode: integer): text
+  intent: give each UTC day and route its own saved position and map hash
+  "1.1." ++ to_text(day * 10 + mode)
+end
+
+function daily_day(qid: text): integer
+  intent: recover the rotation day from the mission number
+  unwrap_or(to_integer(unwrap_or(get(split(qid, "."), 2), "")), 0) / 10
+end
+
+public function is_daily(qid: text): boolean
+  intent: recognize dated missions including a run resumed after midnight
+  if not starts_with(qid, "1.1.") or text_length(qid) != 10 then return false end
+  let day: integer = daily_day(qid)
+  day >= 10000 and (qid == daily_qid(day, 1) or qid == daily_qid(day, 2))
+end
+
+function daily_steps(qid: text): integer
+  intent: distinguish the patrol from the longer expedition
+  if ends_with(qid, "1") then 6 else 10 end
+end
+
+function live_columns(encoded: text): a list of Json
+  intent: reject wrong starts, jumps or off-board columns from the optional Android worker
+  if text_length(encoded) != 11 or not starts_with(encoded, "5") then return [] end
+  mutable columns: a list of Json = []
+  mutable previous: integer = 5
+  mutable index: integer = 0
+  while index < 11 do
+    let col: integer = unwrap_or(to_integer(substring(encoded, index, 1)), 0)
+    if col < 1 or col > 9 or col < previous - 1 or col > previous + 1 then return [] end
+    set columns = append(columns, jsonout.json_int(col))
+    set previous = col
+    set index = index + 1
+  end
+  columns
+end
+
+function android_columns(qid: text): a list of Json
+  intent: pin a fallback if the first preview or begin beats the Android worker
+  let dir: text = unwrap_or(env_get("TFTF_DAILY_DIR"), "")
+  if dir == "" then return [] end
+  let pin: text = path_join(dir, "fallback-" ++ qid)
+  if file_exists(pin) then return [] end
+  let file: text = path_join(dir, "daily-" ++ to_text(daily_day(qid)))
+  if file_exists(file) then
+    let mode: integer = if ends_with(qid, "1") then 0 else 1 end
+    let route: a list of Json = live_columns(unwrap_or(get(split(read_file(file), "\n"), mode), ""))
+    if length(route) == 11 then return route end
+  end
+  write_file(pin, "bundled")
+  []
+end
+
+function daily_columns(qid: text): a list of Json
+  intent: select one validated route from the offline model output
+  let live: a list of Json = android_columns(qid)
+  if length(live) == 11 then return live end
+  let routes: a list of Json = jsonout.list_items(load_data("daily_routes"))
+  let index: integer = (daily_day(qid) + daily_steps(qid)) % length(routes)
+  jsonout.list_items(unwrap_or(get(routes, index), jsonout.json_list([])))
+end
+
+function daily_path(qid: text): a list of Json
+  intent: materialize the same points for links, reveal and path data
+  let columns: a list of Json = daily_columns(qid)
+  mutable points: a list of Json = []
+  mutable x: integer = 0
+  while x <= daily_steps(qid) do
+    set points = append(points, vec2(x, jsonout.as_int(unwrap_or(get(columns, x), jsonout.json_int(5)))))
+    set x = x + 1
+  end
+  points
+end
+
+function daily_row(qid: text, x: integer, points: a list of Json): Json
+  intent: build one row with a single linked tile until the boss
+  mutable tiles: a list of Json = []
+  let point: Json = unwrap_or(get(points, x), vec2(x, -1))
+  mutable links: a list of Json = []
+  if x > 0 then set links = append(links, unwrap_or(get(points, x - 1), point)) end
+  if x < daily_steps(qid) then set links = append(links, unwrap_or(get(points, x + 1), point)) end
+  mutable y: integer = 0
+  while y < quest_dim() do
+    if y != jsonout.as_int(jsonout.obj_get(point, "y")) then
+      set tiles = append(tiles, filler_tile())
+    else if x == 0 then
+      set tiles = append(tiles, start_tile(jsonout.json_list(links)))
+    else
+      set tiles = append(tiles, encounter_tile(qid, x, jsonout.json_list(links)))
+    end
+    set y = y + 1
+  end
+  jsonout.json_list(tiles)
+end
+
+function daily_map(qid: text): Json
+  intent: expand the route into a square board with reciprocal links
+  let points: a list of Json = daily_path(qid)
+  mutable rows: a list of Json = []
+  mutable x: integer = 0
+  while x < quest_dim() do
+    set rows = append(rows, daily_row(qid, x, points))
+    set x = x + 1
+  end
+  let path: Json = jsonout.json_obj([jsonout.json_pair("path", jsonout.json_list(points))])
+  jsonout.json_obj([pair_text("hash", "qm_" ++ qid), pair_int("v", 1), pair_text("mapHash", "qm_" ++ qid), pair_int("gridDimension", quest_dim()), jsonout.json_pair("grid", jsonout.json_list(rows)), pair_int("walkableCount", length(points)), pair_int("visibleWalkableCount", length(points)), jsonout.json_pair("pathData", jsonout.json_list([path])), pair_int("overrideZoom", 0)])
+end
+
+function daily_summary(qid: text): Json
+  intent: use the same summary in the catalog and on entry
+  let short_run: boolean = daily_steps(qid) == 6
+  let name: text = if short_run then "Daily Patrol" else "Daily Expedition" end
+  let description: text = "Win " ++ to_text(daily_steps(qid)) ++ " battles. New route at midnight UTC."
+  let head: a list of Pair = summary_head_pairs(qid, quest_set_id_for(qid), quest_set_hash_for(qid), 1, 1, 1, name, description)
+  let tail: a list of Pair = summary_tail_pairs(qid, if short_run then "normal" else "hard" end, 1, 2, "", jsonout.json_obj([]))
+  let flags: a list of Pair = [pair_bool("unlocked", true), pair_bool("alwaysLocked", false), pair_bool("completed", false), pair_bool("mastered", false), jsonout.json_pair("cleared", jsonout.json_list([])), pair_int("visibleClearedCount", 0), pair_int("walkableCount", daily_steps(qid) + 1), pair_int("visibleWalkableCount", daily_steps(qid) + 1)]
+  jsonout.obj_set(jsonout.json_obj(concat(concat(head, tail), flags)), "category", jsonout.json_text("Daily"))
+end
+
+public function daily_set(day: integer, mode: integer): Json
+  intent: publish one daily panel in the Mono quest selector
+  let qid: text = daily_qid(day, mode)
+  let summary: Json = daily_summary(qid)
+  let name: Json = jsonout.obj_get(summary, "friendlyName")
+  let base: Json = jsonout.parse_json(replace(jsonout.encode_compact(load_data("daily_set")), "Daily Missions", jsonout.as_text(name)))
+  let named: Json = jsonout.obj_set(jsonout.obj_set(base, "setName", name), "friendlyName", name)
+  let keyed: Json = jsonout.obj_set(jsonout.obj_set(named, "setId", jsonout.json_text(quest_set_id_for(qid))), "hash", jsonout.json_text(quest_set_hash_for(qid)))
+  let timed: Json = jsonout.obj_set(keyed, "expiry", jsonout.json_int((day + 1) * 86400))
+  let ranked: Json = jsonout.obj_set(timed, "difficulty", jsonout.obj_get(summary, "difficulty"))
+  jsonout.obj_set(ranked, "availableQuests", jsonout.json_list([summary]))
+end
+
 public function challenge_qid(): text
   intent: return
   "1.1.2"
@@ -1095,6 +1228,7 @@ end
 
 public function quest_set_id_for(qid: text): text
   intent: get
+  if is_daily(qid) then return "daily_" ++ qid end
   if qid == challenge_qid() then challenge_set_id() else if is_custom_story_qid(qid) then custom_story_set_id() else "story_act1" end
 end
 
@@ -1103,6 +1237,7 @@ end
 -- A mismatched wrapper hash makes the client retry quest-begin in a loop.
 public function quest_set_hash_for(qid: text): text
   intent: get
+  if is_daily(qid) then return "h_daily_" ++ qid end
   if qid == challenge_qid() then challenge_set_hash() else if is_custom_story_qid(qid) then custom_story_set_hash() else "h1" end
 end
 
@@ -1123,16 +1258,24 @@ end
 
 public function quest_start_y_for(qid: text): integer
   intent: get
+  if is_daily(qid) then return 5 end
   if qid == challenge_qid() then 16 else if qid == custom_story_motormaster_qid() then 1 else if qid == custom_story_act3_qid() or qid == custom_story_standalone_qid() then 2 else quest_path_col_for(qid) end
 end
 
 public function quest_has_encounter_for(qid: text, row: integer): boolean
   intent: check
+  if is_daily(qid) then return row > 0 and row <= daily_steps(qid) end
   if qid == custom_story_standalone_qid() then row == 1 or row == 2 or row == 3 or row == 4 else if qid == custom_story_motormaster_qid() then row == 1 or row == 2 or row == 3 or row == 4 else if qid == custom_story_act3_qid() then row == 1 or row == 2 or row == 3 else if qid == custom_story_qid() then row == 1 or row == 2 or row == 3 else if qid == custom_story_act2_qid() then row == 1 or row == 2 or row == 3 else quest_has_encounter(row) end
 end
 
 public function quest_has_encounter_at(qid: text, x: integer, y: integer): boolean
   intent: check
+  if is_daily(qid) then return quest_has_encounter_for(qid, x) and y == jsonout.as_int(unwrap_or(get(daily_columns(qid), x), jsonout.json_int(-1))) end
+  authored_encounter_at(qid, x, y)
+end
+
+function authored_encounter_at(qid: text, x: integer, y: integer): boolean
+  intent: check encounter positions on authored boards
   if qid == challenge_qid() then challenge_has_encounter_at(x, y) else if qid == custom_story_act3_qid() then (x == 1 and y == 2) or (x == 2 and (y == 1 or y == 3)) or (x == 3 and y == 2) else if qid == custom_story_motormaster_qid() then (x == 1 and y == 2) or (x == 3 and y == 2) or (x == 2 and (y == 3 or y == 4)) else y == quest_path_col_for(qid) and quest_has_encounter_for(qid, x) end
 end
 
@@ -1194,6 +1337,7 @@ end
 
 public function quest_encounter_for(qid: text, row: integer): QuestEncounter
   intent: get the encounter of a quest row
+  if is_daily(qid) then return quest_encounter(if row == daily_steps(qid) then 10 else 1 + (daily_day(qid) + row) % 9 end) end
   if qid == custom_story_qid() then
     custom_story_encounter(row)
   else if qid == custom_story_act2_qid() then
@@ -1484,6 +1628,12 @@ public function build_active_team(activity_id: text, heroes: a list of text): Js
   jsonout.json_obj([pair_text("aid", activity_id), pair_text("type", "PvE"), jsonout.json_pair("modes", jsonout.json_list([jsonout.json_text("PvE")])), jsonout.json_pair("heroes", json_hero_object(bids)), pair_int("expire", 0)])
 end
 
+public function daily_teams(team: a list of text): a list of Json
+  intent: register both dated instance keys before QuestFlow checks the active squad
+  let day: integer = current_time_ms() / 86400000
+  [build_active_team(daily_qid(day, 1) ++ "-0", team), build_active_team(daily_qid(day, 2) ++ "-0", team)]
+end
+
 public function build_user_data(team: a list of text): Json
   intent: build
   -- QuestFlow checks BCG.GetActiveTeam(quest.uniqueId) before loading the map.
@@ -1492,7 +1642,7 @@ public function build_user_data(team: a list of text): Json
   -- PR #14 (kmcbest, 358d5eb): BeginQuest never found an active team for it, so
   -- quest-begin looped forever instead of loading the map. custom_story_act3_qid()
   -- is this branch's own in-progress Act 3 continuation, added independently.
-  let active_teams: Json = jsonout.json_list([build_active_team("1.1.1-0", team), build_active_team(custom_story_qid() ++ "-0", team), build_active_team(custom_story_act2_qid() ++ "-0", team), build_active_team(custom_story_act3_qid() ++ "-0", team), build_active_team(custom_story_standalone_qid() ++ "-0", team), build_active_team(custom_story_motormaster_qid() ++ "-0", team), build_active_team(challenge_qid() ++ "-0", team)])
+  let active_teams: Json = jsonout.json_list(concat([build_active_team("1.1.1-0", team), build_active_team(custom_story_qid() ++ "-0", team), build_active_team(custom_story_act2_qid() ++ "-0", team), build_active_team(custom_story_act3_qid() ++ "-0", team), build_active_team(custom_story_standalone_qid() ++ "-0", team), build_active_team(custom_story_motormaster_qid() ++ "-0", team), build_active_team(challenge_qid() ++ "-0", team)], daily_teams(team)))
   jsonout.json_obj([jsonout.json_pair("userData", jsonout.json_obj([pair_int("blueprintsMax", 500), pair_int("teamSizeMax", team_size_max()), pair_int("teamCountMax", 5)])), jsonout.json_pair("updates", jsonout.json_obj([jsonout.json_pair("heroes", jsonout.json_list(user_hero_entries(owned()))), jsonout.json_pair("savedTeams", jsonout.json_list([build_saved_team("0", team)])), jsonout.json_pair("activeTeams", active_teams)])), jsonout.json_pair("deletes", jsonout.json_obj([]))])
 end
 
@@ -1612,6 +1762,7 @@ end
 
 public function build_quest_summary(mission_id: text, set_id: text): Json
   intent: build the summary of a quest for the quest list
+  if is_daily(mission_id) then return daily_summary(mission_id) end
   let parts: a list of text = split(mission_id, ".")
   if is_custom_story_qid(mission_id) then
     custom_story_summary(mission_id, set_id)
@@ -1680,10 +1831,11 @@ end
 
 function encounter_tile(qid: text, row: integer, links: Json): Json
   intent: build
-  let encounter: QuestEncounter = quest_encounter(row)
+  let encounter: QuestEncounter = quest_encounter_for(qid, row)
   let arena: BoardTerrain = encounter_arena_for(qid, row, "", -1)
   let enemy: Json = build_quest_enemy_for(arena.theme, arena.tod, encounter.key, encounter.final_boss)
   mutable pairs: a list of Pair = [pair_bool("walkable", true), pair_bool("hidden", false), pair_bool("final", encounter.final_boss), pair_text("lab", encounter.label), jsonout.json_pair("links", links), jsonout.json_pair("visibleLinks", links), pair_text("boss", encounter.key), jsonout.json_pair("entities", jsonout.json_obj([jsonout.json_pair(encounter.key, enemy)]))]
+  if is_daily(qid) then return jsonout.json_obj(pairs) end
   let pre_dialogue: text = tile_dialogue_id(row)
   if pre_dialogue != "" then
   set pairs = append(pairs, pair_text("dialogue", pre_dialogue))
@@ -2626,6 +2778,7 @@ end
 
 function build_quest_map_base(qid: text): Json
   intent: build the quest map for a quest id
+  if is_daily(qid) then return daily_map(qid) end
   if qid == custom_story_act3_qid() then
     build_custom_story_act3_map()
   else if qid == custom_story_standalone_qid() then
@@ -2697,6 +2850,7 @@ end
 
 function revealed_tiles_for(qid: text): Json
   intent: build
+  if is_daily(qid) then return jsonout.json_list(daily_path(qid)) end
   if is_custom_story_qid(qid) then
   if qid == custom_story_act3_qid() then jsonout.json_list([vec2(0, 2), vec2(1, 2), vec2(2, 1), vec2(2, 3), vec2(3, 2)]) else if qid == custom_story_standalone_qid() then jsonout.json_list([vec2(0, 2), vec2(1, 2), vec2(2, 2), vec2(3, 2), vec2(4, 2)]) else if qid == custom_story_motormaster_qid() then jsonout.json_list([vec2(2, 1), vec2(2, 2), vec2(1, 2), vec2(3, 2), vec2(2, 3), vec2(2, 4)]) else jsonout.json_list([vec2(0, 1), vec2(1, 1), vec2(2, 1), vec2(3, 1)]) end
 else if qid == challenge_qid() then
@@ -2744,7 +2898,14 @@ end
 
 public function build_quest_begin_with_cleared(qid: text, set_id: text, team: a list of text, start_x: integer, start_y: integer, cleared: Json): Json
   intent: build
-  jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([jsonout.json_pair(qid, build_active_quest_at(qid, set_id, team, start_x, start_y, cleared))]))])
+  mutable quest: Json = build_active_quest_at(qid, set_id, team, start_x, start_y, cleared)
+  if is_daily(qid) then
+    let active: Json = build_active_team(qid ++ "-0", resolve_quest_team(qid, team))
+    let updates: Json = jsonout.json_obj([jsonout.json_pair("activeTeams", jsonout.json_list([active]))])
+    set quest = jsonout.obj_set(quest, "teamData", jsonout.obj_set(active, "updates", updates))
+    set quest = jsonout.obj_set(quest, "category", jsonout.json_text("Daily"))
+  end
+  jsonout.json_obj([jsonout.json_pair("activeQuests", jsonout.json_obj([jsonout.json_pair(qid, quest)]))])
 end
 
 public function build_quest_begin(qid: text, set_id: text, team: a list of text): Json

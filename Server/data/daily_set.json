@@ -1,0 +1,54 @@
+{
+  "timeLimit": 0,
+  "timeLimitGrace": 0,
+  "showUI": true,
+  "minLevel": 0,
+  "recommendMinLevel": 0,
+  "cdn": "",
+  "use_ui_color": false,
+  "hasProgression": false,
+  "tags": [],
+  "actCount": 1,
+  "chapterCount": [
+    1,
+    1
+  ],
+  "acts": [
+    {
+      "act": 0,
+      "name": "Daily Missions",
+      "friendlyName": "Daily Missions",
+      "index": 0,
+      "image": "fightlanding/FightEventImgLrg"
+    },
+    {
+      "act": 1,
+      "name": "Daily Missions",
+      "friendlyName": "Daily Missions",
+      "index": 1,
+      "image": "fightlanding/FightEventImgLrg"
+    }
+  ],
+  "chapters": [
+    {
+      "act": 0,
+      "chapter": 0,
+      "name": "Daily Missions",
+      "friendlyName": "Daily Missions",
+      "index": 0,
+      "actIndex": 0,
+      "image": "questboard/poster_karmasix"
+    },
+    {
+      "act": 1,
+      "chapter": 1,
+      "name": "Daily Missions",
+      "friendlyName": "Daily Missions",
+      "index": 1,
+      "actIndex": 1,
+      "image": "questboard/poster_karmasix"
+    }
+  ],
+  "group": "daily",
+  "category": "Daily"
+}

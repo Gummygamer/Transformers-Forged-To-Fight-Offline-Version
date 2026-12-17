@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.2](#12)
 - [1.1.3](#113)
 - [1.1.2](#112)
 - [1.1.1](#111)
@@ -39,6 +40,11 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.2
+
+- Daily Patrol and Daily Expedition offer six or ten battles with new maps each UTC day.
+- Daily missions come with an optional add-on (about 600 MB): Laya generates both maps on the phone each day. Load or remove it in Settings → DAILY MISSIONS. Without it, daily missions are off and the game APKs keep their size.
 
 ## 1.1.3
 
