@@ -119,33 +119,52 @@ else
 end
 end
 
+function arena_varies_from_node(node: Json): boolean
+  intent: check whether one arena policy node opted in to per-encounter variety
+  if jsonout.is_null(node) then
+    false
+  else if jsonout.obj_has(node, "vary") then
+    jsonout.as_bool(jsonout.obj_get(node, "vary"))
+  else
+    false
+  end
+end
+
 public function arena_varies(qid: text): boolean
   intent: check whether one quest opted in to per-encounter arena variety
-  let node: Json = arena_node_for(qid)
-  if jsonout.is_null(node) then
-  false
-else if jsonout.obj_has(node, "vary") then
-  jsonout.as_bool(jsonout.obj_get(node, "vary"))
-else
-  false
+  arena_varies_from_node(arena_node_for(qid))
 end
+
+function arena_pool_from_node(node: Json): a list of text
+  intent: list the arena levels one arena policy node may draw from
+  let all: a list of text = ["chicago", "hongkong", "karnak", "mine", "rust"]
+  if jsonout.is_null(node) then
+    all
+  else if jsonout.obj_has(node, "pool") then
+    mutable picked: a list of text = []
+    for entry in jsonout.list_items(jsonout.obj_get(node, "pool")) do
+      set picked = append(picked, jsonout.as_text(entry))
+    end
+    if length(picked) == 0 then all else picked end
+  else
+    all
+  end
 end
 
 function arena_pool_for(qid: text): a list of text
   intent: list the arena levels one quest may draw from, defaulting to all five shipped
-  let node: Json = arena_node_for(qid)
-  let all: a list of text = ["chicago", "hongkong", "karnak", "mine", "rust"]
-  if jsonout.is_null(node) then
-  all
-else if jsonout.obj_has(node, "pool") then
-  mutable picked: a list of text = []
-  for entry in jsonout.list_items(jsonout.obj_get(node, "pool")) do
-    set picked = append(picked, jsonout.as_text(entry))
-  end
-  if length(picked) == 0 then all else picked end
-else
-  all
+  arena_pool_from_node(arena_node_for(qid))
 end
+
+function pick_arena_from_pool(qid: text, row: integer, pool: a list of text, fallback_level: text, fallback_tod: integer): BoardTerrain
+  intent: pick a deterministic arena and time of day from an arena pool
+  let size: integer = length(pool)
+  if size == 0 then
+    BoardTerrain { theme: fallback_level, tod: fallback_tod }
+  else
+    let seed: integer = arena_seed(qid, row)
+    BoardTerrain { theme: unwrap_or(get(pool, seed % size), "chicago"), tod: (seed / size) % 3 }
+  end
 end
 
 public function encounter_arena_for(qid: text, row: integer, fallback_level: text, fallback_tod: integer): BoardTerrain
@@ -153,18 +172,12 @@ public function encounter_arena_for(qid: text, row: integer, fallback_level: tex
   -- Opt-in per quest in data/quest_terrain.json ("arena": {"vary": true}); every Story quest
   -- and the 1.1.2 challenge are on. Callers must pass the same row (the encounter x) for the
   -- map payload and the movedir battle so the preview and the fight pick one arena.
-  if not arena_varies(qid) then
-  BoardTerrain { theme: fallback_level, tod: fallback_tod }
-else
-  let pool: a list of text = arena_pool_for(qid)
-  let size: integer = length(pool)
-  if size == 0 then
-  BoardTerrain { theme: fallback_level, tod: fallback_tod }
-else
-  let seed: integer = arena_seed(qid, row)
-  BoardTerrain { theme: unwrap_or(get(pool, seed % size), "chicago"), tod: (seed / size) % 3 }
-end
-end
+  let node: Json = arena_node_for(qid)
+  if not arena_varies_from_node(node) then
+    BoardTerrain { theme: fallback_level, tod: fallback_tod }
+  else
+    pick_arena_from_pool(qid, row, arena_pool_from_node(node), fallback_level, fallback_tod)
+  end
 end
 
 public function quest_board_terrain(qid: text): BoardTerrain
@@ -1951,7 +1964,7 @@ end
 
 function challenge_encounter_tile(key: text, final_boss: boolean, label: text, links: Json): Json
   intent: build
-  let arena: BoardTerrain = encounter_arena_for(challenge_qid(), length(key), "", -1)
+  let arena: BoardTerrain = pick_arena_from_pool(challenge_qid(), length(key), ["chicago", "hongkong", "karnak", "mine", "rust"], "", -1)
   let enemy: Json = build_quest_enemy_for(arena.theme, arena.tod, key, final_boss)
   jsonout.json_obj([pair_bool("walkable", true), pair_bool("hidden", false), pair_bool("final", final_boss), pair_text("lab", label), jsonout.json_pair("links", links), jsonout.json_pair("visibleLinks", links), pair_text("boss", key), jsonout.json_pair("entities", jsonout.json_obj([jsonout.json_pair(key, enemy)]))])
 end
