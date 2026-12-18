@@ -2,7 +2,7 @@
 
 ## Table of contents
 
-- [Unreleased](#unreleased)
+- [1.2.1](#121)
 - [1.2](#12)
 - [1.1.3](#113)
 - [1.1.2](#112)
@@ -42,7 +42,7 @@
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
 
-## Unreleased
+## 1.2.1
 
 **New**
 
