@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [Unreleased](#unreleased)
 - [1.2](#12)
 - [1.1.3](#113)
 - [1.1.2](#112)
@@ -40,6 +41,13 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## Unreleased
+
+**New**
+
+- The fight's pause menu has a frame-rate button that switches between 30, 60 and 120 FPS. The choice is kept
+  (default 120). Offline fights still simulate at 60 Hz.
 
 ## 1.2
 

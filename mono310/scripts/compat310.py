@@ -1638,6 +1638,9 @@ def online_pvp(main):
           "P_DAILY Settings add-on button")
     method_start("SettingsScreenPresentation.cs", "public void OnClickSupport(GameObject source)",
                  guard("TftfDailyAddonUi.Open()"), "P_DAILY Settings add-on popup")
+    # P_FPS2: a 30 / 60 / 120 FPS button in the fight's pause menu, a copy of its QUIT button (TftfMain/TftfFrameRateUi)
+    method_start("PauseMenuPopup.cs", "protected override void WindowEnter(bool isFirstEntry)",
+                 "\t\tTftfFrameRateUi.Attach(base.gameObject);\n", "P_FPS2 pause menu frame-rate button")
     # the fight's random rolls come from streams seeded alike on both phones
     replace_in(main, "PlayerAttributes.cs", "Random.value", "TftfNet.RandomValue((Owner != null) ? Owner.Id : 0)", "P54 fighter rolls")
     for rel in ("StatModifierController.cs", "GetRandom_BuffValue.cs", "CreateArea_BuffEffect.cs"):
@@ -1818,19 +1821,19 @@ def apply(assets: Path):
                r"(\tpublic void Update\(\)\n\t\{\n)",
                "\\1\t\tif (_PlayerController != null) UpdateSmokeFx(_PlayerController.Attributes.NormalizedHealth);\n",
                "P_GFX3c CharacterDamage update smoke FX", regex=True)
-    # Native C# 120 FPS target frame rate and 60Hz offline combat simulation (preserves 30Hz P2P lockstep).
+    # Frame rate from the player's choice (Tftf/TftfFrameRate, default 120) and 60Hz offline combat simulation (preserves 30Hz P2P lockstep).
     replace_in(main, "PerformanceManager.cs",
                "Application.targetFrameRate = 60;",
-               "Application.targetFrameRate = 120;",
+               "Application.targetFrameRate = TftfFrameRate.Target;",
                "P_FPS1a PerformanceManager 120 FPS")
     replace_in(fp, "EB/Sparx/PerformanceManager.cs",
                "Application.targetFrameRate = 60;",
-               "Application.targetFrameRate = 120;",
+               "Application.targetFrameRate = TftfFrameRate.Target;",
                "P_FPS1b Sparx PerformanceManager 120 FPS")
     # Single-line anchors only (no decompiled blocks): each statement of the cinematic frame-rate setup is replaced on its own.
     replace_in(main, "TFormMatineeContainer.cs",
                "\t\tApplication.targetFrameRate = 30;",
-               "\t\tApplication.targetFrameRate = 120;",
+               "\t\tApplication.targetFrameRate = TftfFrameRate.Target;",
                "P_FPS1c TFormMatineeContainer 120 FPS")
     replace_in(main, "TFormMatineeContainer.cs",
                "\t\tQualitySettings.vSyncCount = 2;",
@@ -1842,7 +1845,7 @@ def apply(assets: Path):
                "P_FPS1c TFormMatineeContainer 60Hz offline sim")
     replace_in(fp, "EB/Animation/Matinee/MatineeContainer.cs",
                "\t\t\tApplication.targetFrameRate = 30;",
-               "\t\t\tApplication.targetFrameRate = 120;",
+               "\t\t\tApplication.targetFrameRate = TftfFrameRate.Target;",
                "P_FPS1d MatineeContainer 120 FPS")
     replace_in(fp, "EB/Animation/Matinee/MatineeContainer.cs",
                "\t\t\tQualitySettings.vSyncCount = 2;",
