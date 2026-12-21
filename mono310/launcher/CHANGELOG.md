@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.2.2](#122)
 - [1.2.1](#121)
 - [1.2](#12)
 - [1.1.3](#113)
@@ -41,6 +42,13 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.2.2
+
+**Fixed**
+
+- After a mission's final fight, the Mission Complete screen closes after a few seconds and the game returns to
+  the mission list instead of leaving you on an empty map.
 
 ## 1.2.1
 

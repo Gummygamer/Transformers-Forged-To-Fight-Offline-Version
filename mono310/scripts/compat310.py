@@ -36,6 +36,63 @@ def replace_in(root, rel, old, new, cls, regex=False):
         t = re.sub(old, new, t) if regex else t.replace(old, new)
         wr(p, t); note(cls, n)
 
+QUEST_AUTO_EXIT = """	private bool _tftfQuestExited;
+
+	// P75: a finished quest leaves the board by itself. The results screen stays up for a few seconds,
+	// then closes as if QUESTS was tapped; if the exit chain still has not run, leave the flow directly.
+	private IEnumerator TftfQuestAutoExit()
+	{
+		float until = UnityEngine.Time.realtimeSinceStartup + 20f;
+		while (!WindowManager.Instance.IsInStack(RobotsWindowLayer.Screen, "QuestResultsScreen") && !_tftfQuestExited && UnityEngine.Time.realtimeSinceStartup < until)
+		{
+			yield return null;
+		}
+		until = UnityEngine.Time.realtimeSinceStartup + 4f;
+		while (WindowManager.Instance.IsInStack(RobotsWindowLayer.Screen, "QuestResultsScreen") && !_tftfQuestExited && UnityEngine.Time.realtimeSinceStartup < until)
+		{
+			yield return null;
+		}
+		if (!_tftfQuestExited && WindowManager.Instance.IsInStack(RobotsWindowLayer.Screen, "QuestResultsScreen"))
+		{
+			UnityEngine.Debug.Log("[TFTF] quest complete: closing the results screen");
+			WindowManager.Instance.Close(RobotsWindowLayer.Screen, "QuestResultsScreen");
+		}
+		until = UnityEngine.Time.realtimeSinceStartup + 6f;
+		while (!_tftfQuestExited && (UnityEngine.Time.realtimeSinceStartup < until || WindowManager.Instance.IsInStack(RobotsWindowLayer.FullScreenOverlay, "CutSceneScreen")))
+		{
+			yield return null;
+		}
+		if (!_tftfQuestExited)
+		{
+			UnityEngine.Debug.Log("[TFTF] quest complete: leaving the board");
+			_tftfQuestExited = true;
+			WindowManager.Instance.Close(RobotsWindowLayer.Screen, "QuestResultsScreen");
+			WindowManager.Instance.Close(FuseWindowLayer.Screen, HUD_SCREEN_NAME);
+			WindowManager.Instance.ShowLoadingScreen(show: true, LOADING_SCREEN_REASON);
+			ExitWithAction(ExitAction.QUESTS);
+		}
+	}
+
+"""
+
+def quest_auto_exit(main):
+    # P75: after a quest's final fight the board used to stay open with nothing left to fight.
+    # Single-line anchors only: a watchdog member, its start in OnQuestComplete, and a guard on the normal exit.
+    rel = "QuestFlow.cs"
+    replace_in(main, rel, "\tprivate void OnQuestComplete()\n",
+               QUEST_AUTO_EXIT + "\tprivate void OnQuestComplete()\n",
+               "P75 quest auto-exit watchdog")
+    replace_in(main, rel, '\t\tWindowManager.Instance.Close(FuseWindowLayer.Overlay, "TransformersMenuBar");\n',
+               '\t\tWindowManager.Instance.Close(FuseWindowLayer.Overlay, "TransformersMenuBar");\n'
+               '\t\tif (FlowManager.Instance.FTEFlow == null)\n\t\t{\n\t\t\t_tftfQuestExited = false;\n'
+               '\t\t\tCoroutines.Run(TftfQuestAutoExit());\n\t\t}\n',
+               "P75 quest auto-exit starts on quest complete")
+    line = "\t\t\t\t\tWindowManager.Instance.ShowLoadingScreen(show: true, LOADING_SCREEN_REASON);\n"
+    replace_in(main, rel, line,
+               "\t\t\t\t\tif (_tftfQuestExited)\n\t\t\t\t\t{\n\t\t\t\t\t\treturn;\n\t\t\t\t\t}\n"
+               "\t\t\t\t\t_tftfQuestExited = true;\n" + line,
+               "P75 quest normal exit runs once")
+
 def raid_board_start(main):
     # Offline raids use their authored map coordinates, not the original 50x50 base's
     # off-board entrance (25,45). Keep the player, start node and paths together;
@@ -1251,6 +1308,7 @@ public class TftfPercentPlacer : MonoBehaviour
                "P74 HUD rarity stars logged")
     # P64 (shell only): PVPRaidFlow rebuilds its board after combat, unlike QuestFlow's ResumeBoard path.
     # Process the queued battlecomplete/fightlost/battle actions once the HUD is ready, including a retry after a loss.
+    quest_auto_exit(main)
     if os.environ.get("TFTF_SHELL") == "1":
         raid_board_start(main)
         replace_in(main, "PVPRaidFlow.cs",
