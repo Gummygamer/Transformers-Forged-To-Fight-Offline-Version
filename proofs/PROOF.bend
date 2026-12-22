@@ -8,6 +8,7 @@ import ./Walk.bend as WK
 import ./Stats.bend as S
 import ./Campaign.bend as C
 import ./Gacha.bend as GC
+import ./Health.bend as H
 
 def L.raid_only_forward(r):
   {==}
@@ -1636,4 +1637,455 @@ def L.gacha_prize_bounded(k, roll):
     case GC.Spark{}:
       {==}
     case GC.Bot{}:
+      {==}
+
+# ---- Durable health and repair items ----
+
+def L.durable_arena_leaves_health(won, v, hp):
+  {==}
+
+def L.durable_raid_leaves_health(won, v, hp):
+  {==}
+
+def L.durable_alliance_leaves_health(won, v, hp):
+  {==}
+
+def L.durable_loss_knocks_out(v, hp):
+  {==}
+
+def L.durable_winner_stands(v, hp):
+  L.raid_winner_stands(v)
+
+law min_below:
+  for +a: Nat
+  for +c: Nat
+  for +h: {Nat.is_le(a, c) == True{} : Bool}
+  {a == Nat.min(a, c) : Nat}
+
+def min_below(a, c, h):
+  match a c:
+    case 0n 0n:
+      {==}
+    case 0n 1n+q:
+      {==}
+    case 1n+p 0n:
+      ex_falso({1n+p == 0n : Nat}, ft_absurd(h))
+    case 1n+p 1n+q:
+      %min_below(p, q, h) : {1n+p == 1n+_ : Nat}
+      {==}
+
+def L.durable_damage_is_kept(v, hp, low, high):
+  match v:
+    case 0n:
+      ex_falso({1n == 0n : Nat}, ft_absurd(low))
+    case 1n+(+p):
+      %min_below(p, 99n, high) : {Nat.max(1n+_, 1n) == 1n+p : Nat}
+      %max_zero(p) : {1n+_ == 1n+p : Nat}
+      {==}
+
+# A gain capped at top is no loss for a bot below top.
+law capped_no_loss:
+  for +a: Nat
+  for +g: Nat
+  for +c: Nat
+  for +h: {Nat.is_ge(a, c) == False{} : Bool}
+  {Nat.is_le(a, Nat.min(Nat.add(a, g), c)) == True{} : Bool}
+
+def capped_no_loss(a, g, c, h):
+  match a c:
+    case 0n _:
+      le_zero(Nat.min(g, c))
+    case 1n+p 0n:
+      ex_falso({Nat.is_le(1n+p, 0n) == True{} : Bool}, ft_absurd(Equal.sym(Bool, True{}, False{}, h)))
+    case 1n+p 1n+q:
+      capped_no_loss(p, g, q, h)
+
+law raised_no_loss:
+  for +full: Bool
+  for +g: Nat
+  for +a: Nat
+  for +c: Nat
+  for +h: {Nat.is_ge(a, c) == full : Bool}
+  {Nat.is_le(a, H.raised(full, g, a, c)) == True{} : Bool}
+
+def raised_no_loss(full, g, a, c, h):
+  match full:
+    case True{}:
+      le_refl_f(a)
+    case False{}:
+      capped_no_loss(a, g, c, h)
+
+law repaired_no_loss:
+  for +g: Nat
+  for +hp: Nat
+  {Nat.is_le(hp, H.repaired(g, hp)) == True{} : Bool}
+
+def repaired_no_loss(g, hp):
+  match hp:
+    case 0n:
+      {==}
+    case 1n+(+p):
+      raised_no_loss(Nat.is_ge(1n+p, 100n), g, 1n+p, 100n, {==})
+
+def L.durable_items_never_harm(i, q, hp):
+  match i:
+    case H.Repair{}:
+      repaired_no_loss(Nat.mul(q, 30n), hp)
+    case H.TeamRepair{}:
+      repaired_no_loss(Nat.mul(q, 20n), hp)
+    case H.Revive{}:
+      match hp:
+        case 0n:
+          {==}
+        case 1n+(+p):
+          le_refl_f(1n+p)
+
+def L.durable_repair_never_revives(q):
+  {==}
+
+def L.durable_team_repair_never_revives(q):
+  {==}
+
+def L.durable_revive_restores_half(q):
+  {==}
+
+def L.durable_revive_only_knocked_out(q, p):
+  {==}
+
+def L.durable_useless_use_is_free(i, q, k, idle):
+  %Equal.sym(Bool, H.changed(i, q, H.hps(k)), False{}, idle) : {H.use_if(Bool.and(_, Bool.and(Nat.is_ge(q, 1n), Nat.is_le(q, H.stock(k)))), i, q, k) == k : H.Kit}
+  {==}
+
+law no_waste:
+  for +ch: Bool
+  for +rest: Bool
+  for +i: H.Item
+  for +q: Nat
+  for +k: H.Kit
+  {Bool.or(ch, Nat.is_eq(H.stock(H.use_if(Bool.and(ch, rest), i, q, k)), H.stock(k))) == True{} : Bool}
+
+def no_waste(ch, rest, i, q, k):
+  match ch:
+    case True{}:
+      {==}
+    case False{}:
+      nat_eq_refl(H.stock(k))
+
+def L.durable_no_item_wasted(i, q, k):
+  no_waste(H.changed(i, q, H.hps(k)), Bool.and(Nat.is_ge(q, 1n), Nat.is_le(q, H.stock(k))), i, q, k)
+
+def L.durable_use_needs_items(i, more, k):
+  %le_over(H.stock(k), more) : {H.use_if(Bool.and(H.changed(i, 1n+Nat.add(H.stock(k), more), H.hps(k)), Bool.and(Nat.is_ge(1n+Nat.add(H.stock(k), more), 1n), _)), i, 1n+Nat.add(H.stock(k), more), k) == k : H.Kit}
+  %and_false_r(Nat.is_ge(1n+Nat.add(H.stock(k), more), 1n)) : {H.use_if(Bool.and(H.changed(i, 1n+Nat.add(H.stock(k), more), H.hps(k)), _), i, 1n+Nat.add(H.stock(k), more), k) == k : H.Kit}
+  %and_false_r(H.changed(i, 1n+Nat.add(H.stock(k), more), H.hps(k))) : {H.use_if(_, i, 1n+Nat.add(H.stock(k), more), k) == k : H.Kit}
+  {==}
+
+# durable_items_are_funded: each event keeps stock + used <= granted.
+law and_right:
+  for +x: Bool
+  for +y: Bool
+  for +h: {Bool.and(x, y) == True{} : Bool}
+  {y == True{} : Bool}
+
+def and_right(x, y, h):
+  match x:
+    case False{}:
+      ex_falso({y == True{} : Bool}, ft_absurd(h))
+    case True{}:
+      h
+
+law sub_moves:
+  for +q: Nat
+  for +s: Nat
+  for +u: Nat
+  for +h: {Nat.is_le(q, s) == True{} : Bool}
+  {Nat.add(s, u) == Nat.add(Nat.sub(s, q), Nat.add(q, u)) : Nat}
+
+def sub_moves(q, s, u, h):
+  match q s:
+    case 0n 0n:
+      {==}
+    case 0n 1n+m:
+      {==}
+    case 1n+p 0n:
+      ex_falso({u == 1n+Nat.add(p, u) : Nat}, ft_absurd(h))
+    case 1n+p 1n+m:
+      %Equal.sym(Nat, Nat.add(Nat.sub(m, p), 1n+Nat.add(p, u)), 1n+Nat.add(Nat.sub(m, p), Nat.add(p, u)), add_succ_r(Nat.sub(m, p), Nat.add(p, u))) : {1n+Nat.add(m, u) == _ : Nat}
+      %sub_moves(p, m, u, h) : {1n+Nat.add(m, u) == 1n+_ : Nat}
+      {==}
+
+law use_funded:
+  for +ok: Bool
+  for +i: H.Item
+  for +q: Nat
+  for +hs: List<&2, Nat>
+  for +s: Nat
+  for +g: Nat
+  for +u: Nat
+  for +e: {ok == H.accepted(i, q, H.K{hs, s, g, u}) : Bool}
+  for +h: {Nat.is_le(Nat.add(s, u), g) == True{} : Bool}
+  {H.funded(H.use_if(ok, i, q, H.K{hs, s, g, u})) == True{} : Bool}
+
+def use_funded(ok, i, q, hs, s, g, u, e, h):
+  match ok:
+    case False{}:
+      h
+    case True{}:
+      %sub_moves(q, s, u, and_right(Nat.is_ge(q, 1n), Nat.is_le(q, s), and_right(H.changed(i, q, hs), Bool.and(Nat.is_ge(q, 1n), Nat.is_le(q, s)), Equal.sym(Bool, True{}, H.accepted(i, q, H.K{hs, s, g, u}), e)))) : {Nat.is_le(_, g) == True{} : Bool}
+      h
+
+# Capping a count keeps it funded.
+law cap_le:
+  for +s: Nat
+  for +c: Nat
+  for +u: Nat
+  {Nat.is_le(Nat.add(Nat.min(s, c), u), Nat.add(s, u)) == True{} : Bool}
+
+def cap_le(s, c, u):
+  match s c:
+    case 0n 0n:
+      le_refl_f(u)
+    case 0n 1n+q:
+      le_refl_f(u)
+    case 1n+p 0n:
+      le_add_front(1n+p, u)
+    case 1n+p 1n+q:
+      cap_le(p, q, u)
+
+law apply_funded:
+  for +i: H.Item
+  for +e: H.KitEvent
+  for +k: H.Kit
+  for +h: {H.funded(k) == True{} : Bool}
+  {H.funded(H.apply(i, e, k)) == True{} : Bool}
+
+def apply_funded(i, e, k, h):
+  match e:
+    case H.Fight{+place, +won, +v}:
+      match k:
+        case H.K{+hs, +s, +g, +u}:
+          h
+    case H.Use{+q}:
+      match k:
+        case H.K{+hs, +s, +g, +u}:
+          use_funded(H.accepted(i, q, H.K{hs, s, g, u}), i, q, hs, s, g, u, {==}, h)
+    case H.Reward{}:
+      match k:
+        case H.K{+hs, +s, +g, +u}:
+          le_trans(Nat.add(Nat.min(s, 997n), u), Nat.add(s, u), g, cap_le(s, 997n, u), h)
+
+law run_funded:
+  for +es: List<&2, H.KitEvent>
+  for +i: H.Item
+  for +k: H.Kit
+  for +h: {H.funded(k) == True{} : Bool}
+  {H.funded(H.run(es, i, k)) == True{} : Bool}
+
+def run_funded(es, i, k, h):
+  match es:
+    case Nil{}:
+      h
+    case Con{+e, +rest}:
+      run_funded(rest, i, H.apply(i, e, k), apply_funded(i, e, k, h))
+
+law add_zero_le:
+  for +a: Nat
+  {Nat.is_le(Nat.add(a, 0n), a) == True{} : Bool}
+
+def add_zero_le(a):
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      add_zero_le(p)
+
+def L.durable_items_are_funded(i, from, hps, es):
+  run_funded(es, i, H.K{hps, from, from, 0n}, add_zero_le(from))
+
+# durable_health_always_bounded
+law and_both:
+  for +x: Bool
+  for +y: Bool
+  for +a: {x == True{} : Bool}
+  for +b: {y == True{} : Bool}
+  {Bool.and(x, y) == True{} : Bool}
+
+def and_both(x, y, a, b):
+  match x:
+    case False{}:
+      ex_falso({False{} == True{} : Bool}, ft_absurd(a))
+    case True{}:
+      b
+
+law raised_bounded:
+  for +full: Bool
+  for +g: Nat
+  for +a: Nat
+  for +h: {Nat.is_le(a, 100n) == True{} : Bool}
+  {Nat.is_le(H.raised(full, g, a, 100n), 100n) == True{} : Bool}
+
+def raised_bounded(full, g, a, h):
+  match full:
+    case True{}:
+      h
+    case False{}:
+      min_le_r(Nat.add(a, g), 100n)
+
+law repaired_bounded:
+  for +g: Nat
+  for +hp: Nat
+  for +h: {Nat.is_le(hp, 100n) == True{} : Bool}
+  {Nat.is_le(H.repaired(g, hp), 100n) == True{} : Bool}
+
+def repaired_bounded(g, hp, h):
+  match hp:
+    case 0n:
+      {==}
+    case 1n+(+p):
+      raised_bounded(Nat.is_ge(1n+p, 100n), g, 1n+p, h)
+
+law healed_bounded:
+  for +i: H.Item
+  for +q: Nat
+  for +hp: Nat
+  for +h: {Nat.is_le(hp, 100n) == True{} : Bool}
+  {Nat.is_le(H.healed(i, q, hp), 100n) == True{} : Bool}
+
+def healed_bounded(i, q, hp, h):
+  match i:
+    case H.Repair{}:
+      repaired_bounded(Nat.mul(q, 30n), hp, h)
+    case H.TeamRepair{}:
+      repaired_bounded(Nat.mul(q, 20n), hp, h)
+    case H.Revive{}:
+      match hp:
+        case 0n:
+          {==}
+        case 1n+(+p):
+          h
+
+law heal_all_bounded:
+  for +i: H.Item
+  for +q: Nat
+  for +hs: List<&2, Nat>
+  for +h: {H.all_bounded(hs) == True{} : Bool}
+  {H.all_bounded(H.heal_all(i, q, hs)) == True{} : Bool}
+
+def heal_all_bounded(i, q, hs, h):
+  match hs:
+    case Nil{}:
+      {==}
+    case Con{+a, +rest}:
+      and_both(Nat.is_le(H.healed(i, q, a), 100n), H.all_bounded(H.heal_all(i, q, rest)), healed_bounded(i, q, a, and_left(Nat.is_le(a, 100n), H.all_bounded(rest), h)), heal_all_bounded(i, q, rest, and_right(Nat.is_le(a, 100n), H.all_bounded(rest), h)))
+
+law quest_bounded:
+  for +won: Bool
+  for +v: Nat
+  {Nat.is_le(H.after_quest(won, v), 100n) == True{} : Bool}
+
+def quest_bounded(won, v):
+  match won:
+    case True{}:
+      health_le_full(v)
+    case False{}:
+      {==}
+
+law fight_at_bounded:
+  for +hs: List<&2, Nat>
+  for +place: Nat
+  for +won: Bool
+  for +v: Nat
+  for +h: {H.all_bounded(hs) == True{} : Bool}
+  {H.all_bounded(H.fight_at(hs, place, won, v)) == True{} : Bool}
+
+def fight_at_bounded(hs, place, won, v, h):
+  match hs:
+    case Nil{}:
+      {==}
+    case Con{+a, +rest}:
+      match place:
+        case 0n:
+          and_both(Nat.is_le(H.after_quest(won, v), 100n), H.all_bounded(rest), quest_bounded(won, v), and_right(Nat.is_le(a, 100n), H.all_bounded(rest), h))
+        case 1n+(+p):
+          and_both(Nat.is_le(a, 100n), H.all_bounded(H.fight_at(rest, p, won, v)), and_left(Nat.is_le(a, 100n), H.all_bounded(rest), h), fight_at_bounded(rest, p, won, v, and_right(Nat.is_le(a, 100n), H.all_bounded(rest), h)))
+
+law use_bounded:
+  for +ok: Bool
+  for +i: H.Item
+  for +q: Nat
+  for +hs: List<&2, Nat>
+  for +s: Nat
+  for +g: Nat
+  for +u: Nat
+  for +h: {H.all_bounded(hs) == True{} : Bool}
+  {H.bounded(H.use_if(ok, i, q, H.K{hs, s, g, u})) == True{} : Bool}
+
+def use_bounded(ok, i, q, hs, s, g, u, h):
+  match ok:
+    case False{}:
+      h
+    case True{}:
+      heal_all_bounded(i, q, hs, h)
+
+law apply_bounded:
+  for +i: H.Item
+  for +e: H.KitEvent
+  for +k: H.Kit
+  for +h: {H.bounded(k) == True{} : Bool}
+  {H.bounded(H.apply(i, e, k)) == True{} : Bool}
+
+def apply_bounded(i, e, k, h):
+  match e:
+    case H.Fight{+place, +won, +v}:
+      match k:
+        case H.K{+hs, +s, +g, +u}:
+          fight_at_bounded(hs, place, won, v, h)
+    case H.Use{+q}:
+      match k:
+        case H.K{+hs, +s, +g, +u}:
+          use_bounded(H.accepted(i, q, H.K{hs, s, g, u}), i, q, hs, s, g, u, h)
+    case H.Reward{}:
+      match k:
+        case H.K{+hs, +s, +g, +u}:
+          h
+
+def L.durable_health_always_bounded(i, es, k, start):
+  match es:
+    case Nil{}:
+      start
+    case Con{+e, +rest}:
+      L.durable_health_always_bounded(i, rest, H.apply(i, e, k), apply_bounded(i, e, k, start))
+
+law min_lt_next:
+  for +a: Nat
+  for +b: Nat
+  {Nat.is_lt(Nat.min(a, b), 1n+b) == True{} : Bool}
+
+def min_lt_next(a, b):
+  match a b:
+    case 0n 0n:
+      {==}
+    case 0n 1n+q:
+      {==}
+    case 1n+p 0n:
+      {==}
+    case 1n+p 1n+q:
+      min_lt_next(p, q)
+
+def L.durable_count_below_old_saves(c):
+  min_lt_next(c, 997n)
+
+def L.durable_repeat_gives_nothing(boss, i):
+  {==}
+
+def L.durable_clear_gives_repair_kit(boss):
+  {==}
+
+def L.durable_boss_gives_every_item(i):
+  match i:
+    case H.Repair{}:
+      {==}
+    case H.TeamRepair{}:
+      {==}
+    case H.Revive{}:
       {==}

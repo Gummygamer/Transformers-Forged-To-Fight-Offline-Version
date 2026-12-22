@@ -3827,7 +3827,8 @@
           "flvl": 0,
           "req_fxp": 0,
           "max_fxp": 0,
-          "mfl": 0
+          "mfl": 0,
+          "hp": 1.0
         },
         "optimusprimal_bw_mp32": {
           "entity_type": "bot",
@@ -3863,7 +3864,8 @@
           "flvl": 0,
           "req_fxp": 0,
           "max_fxp": 0,
-          "mfl": 0
+          "mfl": 0,
+          "hp": 1.0
         },
         "megatron_gs_leader2015": {
           "entity_type": "bot",
@@ -3899,7 +3901,8 @@
           "flvl": 0,
           "req_fxp": 0,
           "max_fxp": 0,
-          "mfl": 0
+          "mfl": 0,
+          "hp": 1.0
         }
       },
       "expire": 0,
@@ -3946,7 +3949,8 @@
                 "flvl": 0,
                 "req_fxp": 0,
                 "max_fxp": 0,
-                "mfl": 0
+                "mfl": 0,
+                "hp": 1.0
               },
               "optimusprimal_bw_mp32": {
                 "entity_type": "bot",
@@ -3982,7 +3986,8 @@
                 "flvl": 0,
                 "req_fxp": 0,
                 "max_fxp": 0,
-                "mfl": 0
+                "mfl": 0,
+                "hp": 1.0
               },
               "megatron_gs_leader2015": {
                 "entity_type": "bot",
@@ -4018,7 +4023,8 @@
                 "flvl": 0,
                 "req_fxp": 0,
                 "max_fxp": 0,
-                "mfl": 0
+                "mfl": 0,
+                "hp": 1.0
               }
             },
             "expire": 0

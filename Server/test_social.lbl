@@ -20,7 +20,7 @@ function gate(level: integer): boolean
   let inventory: Json = result("/inventory")
   let account: Json = jsonout.obj_get(result("/account/data"), "inventory")
   let expected: integer = if level >= 2 then 1 else 0 end
-  jsonout.as_int(jsonout.obj_get(inventory, "alliance_join_entitlement")) == expected and jsonout.as_int(jsonout.obj_get(inventory, "alliance_creation_entitlement")) == expected and jsonout.encode_compact(account) == jsonout.encode_compact(inventory) and jsonout.as_int(jsonout.obj_get(account, "repair_kit")) == 999 and jsonout.as_int(jsonout.obj_get(account, "team_repair_kit")) == 1 and jsonout.as_int(jsonout.obj_get(account, "revive_kit")) == 1
+  jsonout.as_int(jsonout.obj_get(inventory, "alliance_join_entitlement")) == expected and jsonout.as_int(jsonout.obj_get(inventory, "alliance_creation_entitlement")) == expected and jsonout.encode_compact(account) == jsonout.encode_compact(inventory) and jsonout.as_int(jsonout.obj_get(account, "repair_kit")) == 5 and jsonout.as_int(jsonout.obj_get(account, "team_repair_kit")) == 1 and jsonout.as_int(jsonout.obj_get(account, "revive_kit")) == 2
 end
 
 function milestone(): boolean

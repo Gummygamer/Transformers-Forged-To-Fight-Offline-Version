@@ -82,6 +82,13 @@ out += ["# special_damage_ratios, in hundredths, and max_special_attacks.",
         "def special_ratios() -> List<&2, Nat>:",
         "  [" + ", ".join(f"{r}n" for r in ratios) + "]", "",
         "def max_special_attacks() -> Nat:", f"  {max_sp}n", ""]
+# Health.bend writes what each repair item restores, the health floor and the count limits; a change here must change it too.
+fake = (root / "Server/fakeserver.lbl").read_text()
+for rule in ('let per: decimal = if item == "repair_kit" then 0.3 else 0.2 end', 'if item == "revive_kit" and hp <= 0.0 then 0.5',
+             "if hp > 1.0 then 1.0 else if hp < 0.01 then 0.01 else hp end", "if after < 0 then 0 else if after > 998 then 998 else after end",
+             'if name == "repair_kit" and saved >= 999 then'):
+    if rule not in fake:
+        sys.exit("gen_data: a health or repair item rule changed in Server/fakeserver.lbl (" + rule + "); update proofs/Health.bend")
 roster = re.findall(r'RosterEntry \{ bid: "([^"]+)"', "".join(fn_body(f) for f in ("roster_part_1_a", "roster_part_1_b", "roster_part_2_a", "roster_part_2_b", "roster_part_3")))
 if not roster:
     sys.exit("gen_data: no roster entries parsed")

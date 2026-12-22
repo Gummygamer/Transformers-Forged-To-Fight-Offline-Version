@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.2.3](#123)
 - [1.2.2](#122)
 - [1.2.1](#121)
 - [1.2](#12)
@@ -42,6 +43,20 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.2.3
+
+**New**
+
+- Bots keep their damage between mission fights and across missions, and a bot that loses stays knocked out. Repair
+  Kits, Team Repair Kits and Revives restore them. Arena, raids and alliance missions do not add to this damage.
+- Repair Kits are no longer unlimited. A profile starts with 5 Repair Kits, 1 Team Repair Kit and 2 Revives. The first
+  win of each mission fight gives a Repair Kit, and a final boss also gives a Team Repair Kit and a Revive.
+
+**Fixed**
+
+- Closing the repair popup with Android's Back button now updates the bot's health on the pre-fight screen. The fight
+  used to start with the health from before the repair.
 
 ## 1.2.2
 

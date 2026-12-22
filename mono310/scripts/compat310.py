@@ -1309,6 +1309,15 @@ public class TftfPercentPlacer : MonoBehaviour
     # P64 (shell only): PVPRaidFlow rebuilds its board after combat, unlike QuestFlow's ResumeBoard path.
     # Process the queued battlecomplete/fightlost/battle actions once the HUD is ready, including a retry after a loss.
     quest_auto_exit(main)
+    # P76: the repair popup tells its opener whether a bot was healed only when closed with X. Android Back
+    # closed it without that result, so the pre-fight screen kept, and fought with, the health from before the repair.
+    # The field is opened in place: repairs.json fixes this file by line number, so no line may be added to it.
+    replace_in(main, "HeroConsumablesPopupPresentation.cs", "\tprivate bool _didHealOrRevive;\n",
+               "\tinternal bool _didHealOrRevive;\n",
+               "P76 repair popup exposes whether it healed")
+    replace_in(main, "HeroConsumablesPopup.cs", "\tprivate void OnClickClose(bool didHeal)\n",
+               "\tpublic override void OnBackClicked()\n\t{\n\t\tOnClickClose(_presentation != null && _presentation._didHealOrRevive);\n\t}\n\n\tprivate void OnClickClose(bool didHeal)\n",
+               "P76 Back reports a repair like X does")
     if os.environ.get("TFTF_SHELL") == "1":
         raid_board_start(main)
         replace_in(main, "PVPRaidFlow.cs",

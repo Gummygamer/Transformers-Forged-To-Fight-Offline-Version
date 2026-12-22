@@ -7,6 +7,7 @@ import ./Walk.bend as WK
 import ./Stats.bend as S
 import ./Campaign.bend as C
 import ./Gacha.bend as GC
+import ./Health.bend as H
 
 # ---- Raids (Server/raid.lbl) ----
 
@@ -283,3 +284,129 @@ law gacha_prize_bounded:
   for +k: GC.Crystal
   for +roll: Nat
   {Nat.is_le(GC.items(k, roll), 5n) == True{} : Bool}
+
+# ---- Durable health and repair items (Server/fakeserver.lbl record_quest_fight, healed_health,
+# use_game_store_response, grant_clear_rewards; gamedata.lbl bot_health) ----
+
+# Arena, raid and alliance fights never touch the health a bot carries between missions.
+law durable_arena_leaves_health:
+  for won: Bool
+  for v: Nat
+  for hp: Nat
+  {H.after_fight(H.Arena{}, won, v, hp) == hp : Nat}
+
+law durable_raid_leaves_health:
+  for won: Bool
+  for v: Nat
+  for hp: Nat
+  {H.after_fight(H.RaidFight{}, won, v, hp) == hp : Nat}
+
+law durable_alliance_leaves_health:
+  for won: Bool
+  for v: Nat
+  for hp: Nat
+  {H.after_fight(H.Alliance{}, won, v, hp) == hp : Nat}
+
+# Losing a quest fight knocks the bot out; winning one leaves it standing.
+law durable_loss_knocks_out:
+  for v: Nat
+  for hp: Nat
+  {H.after_fight(H.Quest{}, False{}, v, hp) == 0n : Nat}
+
+law durable_winner_stands:
+  for v: Nat
+  for hp: Nat
+  {Nat.is_ge(H.after_fight(H.Quest{}, True{}, v, hp), 1n) == True{} : Bool}
+
+# A winner that reports a real health (1 to 100) keeps exactly that health.
+law durable_damage_is_kept:
+  for +v: Nat
+  for +hp: Nat
+  for +low: {Nat.is_ge(v, 1n) == True{} : Bool}
+  for +high: {Nat.is_le(v, 100n) == True{} : Bool}
+  {H.after_fight(H.Quest{}, True{}, v, hp) == v : Nat}
+
+# No item ever lowers a bot's health.
+law durable_items_never_harm:
+  for +i: H.Item
+  for +q: Nat
+  for +hp: Nat
+  {Nat.is_le(hp, H.healed(i, q, hp)) == True{} : Bool}
+
+# Only a Revive brings back a knocked out bot, at half health, and it does nothing else.
+law durable_repair_never_revives:
+  for +q: Nat
+  {H.healed(H.Repair{}, q, 0n) == 0n : Nat}
+
+law durable_team_repair_never_revives:
+  for +q: Nat
+  {H.healed(H.TeamRepair{}, q, 0n) == 0n : Nat}
+
+law durable_revive_restores_half:
+  for +q: Nat
+  {H.healed(H.Revive{}, q, 0n) == 50n : Nat}
+
+law durable_revive_only_knocked_out:
+  for +q: Nat
+  for +p: Nat
+  {H.healed(H.Revive{}, q, 1n+p) == 1n+p : Nat}
+
+# A use that would change no bot is refused: health and items stay as they were.
+law durable_useless_use_is_free:
+  for +i: H.Item
+  for +q: Nat
+  for +k: H.Kit
+  for +idle: {H.changed(i, q, H.hps(k)) == False{} : Bool}
+  {H.use(i, q, k) == k : H.Kit}
+
+# So no item is spent without healing or reviving a bot.
+law durable_no_item_wasted:
+  for +i: H.Item
+  for +q: Nat
+  for +k: H.Kit
+  {Bool.or(H.changed(i, q, H.hps(k)), Nat.is_eq(H.stock(H.use(i, q, k)), H.stock(k))) == True{} : Bool}
+
+# Using more items than are owned is refused.
+law durable_use_needs_items:
+  for +i: H.Item
+  for +more: Nat
+  for +k: H.Kit
+  {H.use(i, 1n+Nat.add(H.stock(k), more), k) == k : H.Kit}
+
+# Items are never made from nothing: after any history of fights, uses and rewards, the items
+# held and the items spent are together no more than the items given. from is the starting grant.
+law durable_items_are_funded:
+  for +i: H.Item
+  for +from: Nat
+  for +hps: List<&2, Nat>
+  for +es: List<&2, H.KitEvent>
+  {H.funded(H.run(es, i, H.K{hps, from, from, 0n})) == True{} : Bool}
+
+# Through any such history no bot goes above full health.
+law durable_health_always_bounded:
+  for +i: H.Item
+  for +es: List<&2, H.KitEvent>
+  for +k: H.Kit
+  for +start: {H.bounded(k) == True{} : Bool}
+  {H.bounded(H.run(es, i, k)) == True{} : Bool}
+
+# A reward never pushes a count to the value that marks an old save with unlimited kits,
+# which would reset the count to the starting grant.
+law durable_count_below_old_saves:
+  for +c: Nat
+  {Nat.is_lt(H.add_one(c), H.sentinel()) == True{} : Bool}
+
+# Only the first clear of an encounter gives items, it always gives a Repair Kit, and a final
+# boss gives one of every item.
+law durable_repeat_gives_nothing:
+  for boss: Bool
+  for i: H.Item
+  {H.clear_reward(False{}, boss, i) == 0n : Nat}
+
+law durable_clear_gives_repair_kit:
+  for boss: Bool
+  {H.clear_reward(True{}, boss, H.Repair{}) == 1n : Nat}
+
+law durable_boss_gives_every_item:
+  for i: H.Item
+  {H.clear_reward(True{}, True{}, i) == 1n : Nat}

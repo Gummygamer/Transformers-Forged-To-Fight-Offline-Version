@@ -1,0 +1,125 @@
+use fakeserver
+use gamedata
+use jsonout
+
+-- Durable bot health between quest fights and the finite consumables that restore it.
+
+function check(name: text, ok: boolean): integer
+  intent: print the test result
+  print(if ok then "[ok] " ++ name else "[!] " ++ name end)
+  if ok then 0 else 1 end
+end
+
+function prime(): text
+  intent: the bot the tests damage
+  "optimusprime_cin_tf"
+end
+
+function fight(result: text, hp: text): text
+  intent: resolve a story quest fight that the test bot ended with some health
+  fakeserver.dynamic("/matches/resolve-match/quests_fight", "\{\"qid\":\"1.1.1-0\",\"id\":\"f\",\"results\":\{\"result\":\"" ++ result ++ "\"\},\"game_stats\":\{\"player_0_stats\":\{\"char\":\"" ++ prime() ++ "\",\"hp_percent\":" ++ hp ++ "\},\"player_1_stats\":\{\"char\":\"x\",\"hp_percent\":0.0\}\}\}")
+end
+
+function use_item(item: text, bid: text): text
+  intent: use one consumable from the quest popup on a bot
+  fakeserver.dynamic("/quests/use/1.1.1-0", "\{\"items\":[\{\"item_name\":\"" ++ item ++ "\",\"context\":\{\"bid\":\"" ++ bid ++ "\"\}\}]\}")
+end
+
+function count(item: text): integer
+  intent: the owned count of one consumable
+  jsonout.as_int(jsonout.obj_get(jsonout.obj_get(jsonout.parse_json(fakeserver.dynamic("/inventory", "")), "result"), item))
+end
+
+function near(a: decimal, b: decimal): boolean
+  intent: compare two health fractions
+  a - b < 0.002 and b - a < 0.002
+end
+
+function refused(reply: text): boolean
+  intent: check that a use was refused
+  contains_text(reply, "\"error\":\"invalid\"")
+end
+
+function test_fresh(): integer
+  intent: a new profile has full health and a finite starting stash
+  check("fresh bot at full health", near(gamedata.bot_health(prime()), 1.0)) + check("starting stash is finite", count("repair_kit") == 5 and count("team_repair_kit") == 1 and count("revive_kit") == 2)
+end
+
+function test_damage_persists(): integer
+  intent: a won fight keeps its health in quest and active teams, a lost one knocks the bot out
+  let won: text = fight("WON", "0.4")
+  let quest: Json = jsonout.obj_get(jsonout.obj_get(gamedata.quest_team_json([prime()]), prime()), "hp")
+  let active: Json = jsonout.obj_get(jsonout.obj_get(jsonout.obj_get(gamedata.build_active_team("1.1.1-0", [prime()]), "heroes"), prime()), "hp")
+  let arena: Json = jsonout.obj_get(jsonout.obj_get(gamedata.build_active_team("arena_versus", [prime()]), "heroes"), prime())
+  let first: integer = check("won fight keeps health", near(gamedata.bot_health(prime()), 0.4)) + check("won fight pushes team health", contains_text(won, "active-team-updated")) + check("quest and active teams carry health", near(jsonout.as_dec(quest), 0.4) and near(jsonout.as_dec(active), 0.4)) + check("arena team has no durable damage", not jsonout.obj_has(arena, "hp"))
+  fight("LOST", "0.0")
+  first + check("lost fight knocks out", near(gamedata.bot_health(prime()), 0.0))
+end
+
+function test_items_restore(): integer
+  intent: repairs refuse a knocked out bot, a revive brings it back, repairs heal up to full and then refuse
+  let before: integer = count("repair_kit")
+  let dead_repair: integer = check("repair refuses knocked out bot", refused(use_item("Repair Kit", prime())) and count("repair_kit") == before)
+  let revive: text = use_item("Revive", prime())
+  let revived: integer = check("revive restores half", near(gamedata.bot_health(prime()), 0.5) and count("revive_kit") == 1 and contains_text(revive, "active-team-updated"))
+  use_item("Repair Kit", prime())
+  let healed: integer = check("repair heals 30 percent", near(gamedata.bot_health(prime()), 0.8) and count("repair_kit") == before - 1)
+  use_item("Repair Kit", prime())
+  dead_repair + revived + healed + check("repair caps at full", near(gamedata.bot_health(prime()), 1.0)) + check("repair refuses full bot", refused(use_item("Repair Kit", prime())) and count("repair_kit") == before - 2) + check("revive refuses standing bot", refused(use_item("Revive", prime())))
+end
+
+function heal_matches_model(item: text, quantity: integer, hundredths: integer): boolean
+  intent: compare the health the server gives after an item with the rule of proofs/Health.bend healed
+  let hp: decimal = to_decimal(hundredths) / 100.0
+  let gain: integer = quantity * if item == "repair_kit" then 30 else 20 end
+  let repaired: integer = if hundredths == 0 or hundredths == 100 then hundredths else min(hundredths + gain, 100) end
+  let expected: integer = if item != "revive_kit" then repaired else if hundredths == 0 then 50 else hundredths end
+  near(fakeserver.healed_health(item, quantity, hp), to_decimal(expected) / 100.0)
+end
+
+function test_server_matches_health_model(): integer
+  intent: every item, one to four uses and every health give what proofs/Health.bend says, and counts stay under the old save mark
+  mutable same: boolean = true
+  for item in ["repair_kit", "team_repair_kit", "revive_kit"] do
+    for quantity in range(1, 5) do
+      for hundredths in range(0, 101) do
+        if not heal_matches_model(item, quantity, hundredths) then set same = false end
+      end
+    end
+  end
+  let high: Json = jsonout.parse_json("\{\"hp_percent\":250.0\}")
+  let low: Json = jsonout.parse_json("\{\"hp_percent\":0.0\}")
+  let clamped: boolean = near(fakeserver.reported_health(high), 1.0) and near(fakeserver.reported_health(low), 0.01)
+  check("server heals as the proved model", same) + check("winner health is kept within bounds", clamped) + check("count stays under the old save mark", fakeserver.changed_count("repair_kit", "repair_kit", 5000) == 998)
+end
+
+function test_clear_rewards(): integer
+  intent: the first clear of a final boss gives one of every kit and a repeated win gives none
+  mutable steps: integer = 0
+  mutable boss: boolean = false
+  let repair: integer = count("repair_kit")
+  let team: integer = count("team_repair_kit")
+  let revive: integer = count("revive_kit")
+  mutable fights: integer = 0
+  while steps < 6 and not boss do
+    let moved: text = fakeserver.dynamic("/quests/quest-movedir/2.1.1-0/1/0", "\{\}")
+    set steps = steps + 1
+    if contains_text(moved, "currentBattleId") then
+      set fights = fights + 1
+      let won: text = fakeserver.dynamic("/matches/resolve-match/quests_fight", "\{\"qid\":\"2.1.1-0\",\"results\":\{\"result\":\"WON\"\}\}")
+      set boss = contains_text(won, "questcomplete")
+    end
+  end
+  let rewarded: boolean = count("repair_kit") == repair + fights and count("team_repair_kit") == team + 1 and count("revive_kit") == revive + 1
+  fakeserver.dynamic("/matches/resolve-match/quests_fight", "\{\"qid\":\"2.1.1-0\",\"results\":\{\"result\":\"WON\"\}\}")
+  check("final boss reached", boss and fights > 1) + check("clears and final boss give kits", rewarded) + check("repeated win gives no kit", count("repair_kit") == repair + fights and count("revive_kit") == revive + 1)
+end
+
+function main(): nothing
+  intent: run the tests
+  let failed: integer = test_fresh() + test_damage_persists() + test_items_restore() + test_clear_rewards() + test_server_matches_health_model()
+  print(to_text(19 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  if failed > 0 then exit_process(1) end
+end
+
+main()
