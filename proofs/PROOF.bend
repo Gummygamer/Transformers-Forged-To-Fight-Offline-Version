@@ -1,4 +1,5 @@
 import Base
+import ./Arena.bend as AR
 import ./LAWS.bend as L
 import ./Raid.bend as R
 import ./Board.bend as B
@@ -2089,3 +2090,23 @@ def L.durable_boss_gives_every_item(i):
       {==}
     case H.Revive{}:
       {==}
+
+def L.arena_preview_matches_battle(vary, pool, row):
+  match vary:
+    case False{}:
+      {==}
+    case True{}:
+      match pool:
+        case Nil{}:
+          {==}
+        case Con{h, t}:
+          {==}
+
+def L.arena_disabled(pool, row):
+  {==}
+
+def L.arena_default_pool():
+  {==}
+
+def L.arena_custom_pool(h, t):
+  {==}

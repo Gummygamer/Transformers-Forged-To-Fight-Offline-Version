@@ -1,4 +1,5 @@
 import Base
+import ./Arena.bend as AR
 import ./Raid.bend as R
 import ./Board.bend as B
 import ./Abilities.bend as A
@@ -410,3 +411,23 @@ law durable_clear_gives_repair_kit:
 law durable_boss_gives_every_item:
   for i: H.Item
   {H.clear_reward(True{}, True{}, i) == 1n : Nat}
+
+# Karma Six previews use the same pool and seed as the battle for every row.
+law arena_preview_matches_battle:
+  for +vary: Bool
+  for +pool: List<&2, String>
+  for +row: Nat
+  {AR.preview(AR.resolve(vary, pool), row) == AR.battle(vary, pool, row) : AR.Selection}
+
+law arena_disabled:
+  for pool: List<&2, String>
+  for row: Nat
+  {AR.preview(AR.resolve(False{}, pool), row) == AR.Fallback{} : AR.Selection}
+
+law arena_default_pool:
+  {AR.resolve(True{}, []) == AR.defaults() : List<&2, String>}
+
+law arena_custom_pool:
+  for +h: String
+  for +t: List<&2, String>
+  {AR.resolve(True{}, Con{h, t}) == Con{h, t} : List<&2, String>}

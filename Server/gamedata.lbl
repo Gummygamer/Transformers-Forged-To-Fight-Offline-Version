@@ -119,33 +119,53 @@ else
 end
 end
 
+function arena_varies_from_node(node: Json): boolean
+  intent: check whether one arena policy node opted in to per-encounter variety
+  if jsonout.is_null(node) then
+    false
+  else if jsonout.obj_has(node, "vary") then
+    jsonout.as_bool(jsonout.obj_get(node, "vary"))
+  else
+    false
+  end
+end
+
 public function arena_varies(qid: text): boolean
   intent: check whether one quest opted in to per-encounter arena variety
-  let node: Json = arena_node_for(qid)
-  if jsonout.is_null(node) then
-  false
-else if jsonout.obj_has(node, "vary") then
-  jsonout.as_bool(jsonout.obj_get(node, "vary"))
-else
-  false
+  arena_varies_from_node(arena_node_for(qid))
 end
+
+function arena_pool_from_node(node: Json): a list of text
+  intent: list the arena levels one arena policy node may draw from
+  let all: a list of text = ["chicago", "hongkong", "karnak", "mine", "rust"]
+  if jsonout.is_null(node) then
+    all
+  else if jsonout.obj_has(node, "pool") then
+    mutable picked: a list of text = []
+    for entry in jsonout.list_items(jsonout.obj_get(node, "pool")) do
+      set picked = append(picked, jsonout.as_text(entry))
+    end
+    if length(picked) == 0 then all else picked end
+  else
+    all
+  end
 end
 
 function arena_pool_for(qid: text): a list of text
-  intent: list the arena levels one quest may draw from, defaulting to all five shipped
+  intent: resolve the quest pool once, using an empty list when variety is disabled
   let node: Json = arena_node_for(qid)
-  let all: a list of text = ["chicago", "hongkong", "karnak", "mine", "rust"]
-  if jsonout.is_null(node) then
-  all
-else if jsonout.obj_has(node, "pool") then
-  mutable picked: a list of text = []
-  for entry in jsonout.list_items(jsonout.obj_get(node, "pool")) do
-    set picked = append(picked, jsonout.as_text(entry))
-  end
-  if length(picked) == 0 then all else picked end
-else
-  all
+  if arena_varies_from_node(node) then arena_pool_from_node(node) else [] end
 end
+
+function pick_arena_from_pool(qid: text, row: integer, pool: a list of text, fallback_level: text, fallback_tod: integer): BoardTerrain
+  intent: pick a deterministic arena and time of day from an arena pool
+  let size: integer = length(pool)
+  if size == 0 then
+    BoardTerrain { theme: fallback_level, tod: fallback_tod }
+  else
+    let seed: integer = arena_seed(qid, row)
+    BoardTerrain { theme: unwrap_or(get(pool, seed % size), "chicago"), tod: (seed / size) % 3 }
+  end
 end
 
 public function encounter_arena_for(qid: text, row: integer, fallback_level: text, fallback_tod: integer): BoardTerrain
@@ -153,18 +173,7 @@ public function encounter_arena_for(qid: text, row: integer, fallback_level: tex
   -- Opt-in per quest in data/quest_terrain.json ("arena": {"vary": true}); every Story quest
   -- and the 1.1.2 challenge are on. Callers must pass the same row (the encounter x) for the
   -- map payload and the movedir battle so the preview and the fight pick one arena.
-  if not arena_varies(qid) then
-  BoardTerrain { theme: fallback_level, tod: fallback_tod }
-else
-  let pool: a list of text = arena_pool_for(qid)
-  let size: integer = length(pool)
-  if size == 0 then
-  BoardTerrain { theme: fallback_level, tod: fallback_tod }
-else
-  let seed: integer = arena_seed(qid, row)
-  BoardTerrain { theme: unwrap_or(get(pool, seed % size), "chicago"), tod: (seed / size) % 3 }
-end
-end
+  pick_arena_from_pool(qid, row, arena_pool_for(qid), fallback_level, fallback_tod)
 end
 
 public function quest_board_terrain(qid: text): BoardTerrain
@@ -1955,14 +1964,13 @@ function middle_tile_custom(label: text, links: Json): Json
   jsonout.json_obj([pair_bool("walkable", true), pair_bool("hidden", false), pair_text("lab", label), jsonout.json_pair("links", links), jsonout.json_pair("visibleLinks", links)])
 end
 
-function challenge_encounter_tile(key: text, final_boss: boolean, label: text, links: Json): Json
+function challenge_encounter_tile(arena: BoardTerrain, key: text, final_boss: boolean, label: text, links: Json): Json
   intent: build
-  let arena: BoardTerrain = encounter_arena_for(challenge_qid(), length(key), "", -1)
   let enemy: Json = build_quest_enemy_for(arena.theme, arena.tod, key, final_boss)
   jsonout.json_obj([pair_bool("walkable", true), pair_bool("hidden", false), pair_bool("final", final_boss), pair_text("lab", label), jsonout.json_pair("links", links), jsonout.json_pair("visibleLinks", links), pair_text("boss", key), jsonout.json_pair("entities", jsonout.json_obj([jsonout.json_pair(key, enemy)]))])
 end
 
-function challenge_row_6(col: integer): Json
+function challenge_row_6(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 9 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 10), vec2(7, 8)]))
   else if col == 10 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 9), vec2(6, 11)]))
@@ -1971,164 +1979,164 @@ function challenge_row_6(col: integer): Json
   else if col == 13 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 12), vec2(6, 14)]))
   else if col == 14 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 13), vec2(6, 15)]))
   else if col == 15 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 14), vec2(6, 16)]))
-  else challenge_row_6_b(col) end
+  else challenge_row_6_b(arena, col) end
 end
 
-function challenge_row_6_b(col: integer): Json
+function challenge_row_6_b(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
-  if col == 16 then challenge_encounter_tile("megatronus_gs_kabam", true, "Trial: megatronus_gs_kabam", jsonout.json_list([vec2(6, 15), vec2(6, 17), vec2(7, 16)]))
+  if col == 16 then challenge_encounter_tile(arena, "megatronus_gs_kabam", true, "Trial: megatronus_gs_kabam", jsonout.json_list([vec2(6, 15), vec2(6, 17), vec2(7, 16)]))
   else if col == 17 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 16), vec2(6, 18)]))
   else if col == 18 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 17), vec2(6, 19)]))
   else if col == 19 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 18), vec2(6, 20)]))
   else if col == 20 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 19), vec2(6, 21)]))
   else if col == 21 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 20), vec2(6, 22)]))
   else if col == 22 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 21), vec2(6, 23)]))
-  else challenge_row_6_c(col) end
+  else challenge_row_6_c(arena, col) end
 end
 
-function challenge_row_6_c(col: integer): Json
+function challenge_row_6_c(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 23 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 22), vec2(7, 24)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_6_6(row: integer, col: integer): Json
+function challenge_tile_rows_6_6(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 6 then challenge_row_6(col)
+  if row == 6 then challenge_row_6(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_7(col: integer): Json
+function challenge_row_7(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 7 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(7, 8), vec2(8, 7)]))
   else if col == 8 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 9), vec2(7, 7)]))
-  else if col == 16 then challenge_encounter_tile("ironhide_gs_kabam", false, "Trial: ironhide_gs_kabam", jsonout.json_list([vec2(6, 16), vec2(8, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "ironhide_gs_kabam", false, "Trial: ironhide_gs_kabam", jsonout.json_list([vec2(6, 16), vec2(8, 16)]))
   else if col == 24 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(6, 23), vec2(7, 25)]))
   else if col == 25 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(7, 24), vec2(8, 25)]))
   else filler_tile() end
 end
 
-function challenge_row_8(col: integer): Json
+function challenge_row_8(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 6 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(8, 7), vec2(9, 6)]))
   else if col == 7 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(7, 7), vec2(8, 6)]))
-  else if col == 16 then challenge_encounter_tile("nemesisprime_gs_voyager2015", false, "Trial: nemesisprime_gs_voyager2015", jsonout.json_list([vec2(7, 16), vec2(9, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "nemesisprime_gs_voyager2015", false, "Trial: nemesisprime_gs_voyager2015", jsonout.json_list([vec2(7, 16), vec2(9, 16)]))
   else if col == 25 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(7, 25), vec2(8, 26)]))
   else if col == 26 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(8, 25), vec2(9, 26)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_7_8(row: integer, col: integer): Json
+function challenge_tile_rows_7_8(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 7 then challenge_row_7(col)
-  else if row == 8 then challenge_row_8(col)
+  if row == 7 then challenge_row_7(arena, col)
+  else if row == 8 then challenge_row_8(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_9(col: integer): Json
+function challenge_row_9(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
-  if col == 4 then challenge_encounter_tile("soundwave_gs", false, "Trial: soundwave_gs", jsonout.json_list([vec2(9, 5), vec2(10, 5)]))
-  else if col == 5 then challenge_encounter_tile("shockwave_gs", true, "Trial: shockwave_gs", jsonout.json_list([vec2(9, 4), vec2(9, 6), vec2(10, 4)]))
+  if col == 4 then challenge_encounter_tile(arena, "soundwave_gs", false, "Trial: soundwave_gs", jsonout.json_list([vec2(9, 5), vec2(10, 5)]))
+  else if col == 5 then challenge_encounter_tile(arena, "shockwave_gs", true, "Trial: shockwave_gs", jsonout.json_list([vec2(9, 4), vec2(9, 6), vec2(10, 4)]))
   else if col == 6 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(8, 6), vec2(9, 5)]))
-  else if col == 16 then challenge_encounter_tile("fte_optimus_gs_t3", false, "Trial: fte_optimus_gs_t3", jsonout.json_list([vec2(8, 16), vec2(10, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "fte_optimus_gs_t3", false, "Trial: fte_optimus_gs_t3", jsonout.json_list([vec2(8, 16), vec2(10, 16)]))
   else if col == 26 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(8, 26), vec2(9, 27)]))
-  else if col == 27 then challenge_encounter_tile("bludgeon_gs_rd20", true, "Trial: bludgeon_gs_rd20", jsonout.json_list([vec2(9, 26), vec2(9, 28), vec2(10, 27)]))
-  else if col == 28 then challenge_encounter_tile("dinobot_bw_kabam", false, "Trial: dinobot_bw_kabam", jsonout.json_list([vec2(9, 27), vec2(10, 27)]))
+  else if col == 27 then challenge_encounter_tile(arena, "bludgeon_gs_rd20", true, "Trial: bludgeon_gs_rd20", jsonout.json_list([vec2(9, 26), vec2(9, 28), vec2(10, 27)]))
+  else if col == 28 then challenge_encounter_tile(arena, "dinobot_bw_kabam", false, "Trial: dinobot_bw_kabam", jsonout.json_list([vec2(9, 27), vec2(10, 27)]))
   else filler_tile() end
 end
 
-function challenge_row_10(col: integer): Json
+function challenge_row_10(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(9, 5), vec2(11, 4)]))
-  else if col == 5 then challenge_encounter_tile("ratchet_gs_kabam", false, "Trial: ratchet_gs_kabam", jsonout.json_list([vec2(9, 4), vec2(10, 6)]))
-  else if col == 6 then challenge_encounter_tile("waspinator_gs_deluxe", false, "Trial: waspinator_gs_deluxe", jsonout.json_list([vec2(10, 5), vec2(11, 7)]))
-  else if col == 16 then challenge_encounter_tile("drift_cin_aoe", false, "Trial: drift_cin_aoe", jsonout.json_list([vec2(9, 16), vec2(11, 16)]))
-  else if col == 26 then challenge_encounter_tile("hotrod_cin_tlk", false, "Trial: hotrod_cin_tlk", jsonout.json_list([vec2(10, 27), vec2(11, 25)]))
-  else if col == 27 then challenge_encounter_tile("rodimusprime_gs_mp09", false, "Trial: rodimusprime_gs_mp09", jsonout.json_list([vec2(9, 27), vec2(9, 28), vec2(10, 26), vec2(10, 28)]))
+  else if col == 5 then challenge_encounter_tile(arena, "ratchet_gs_kabam", false, "Trial: ratchet_gs_kabam", jsonout.json_list([vec2(9, 4), vec2(10, 6)]))
+  else if col == 6 then challenge_encounter_tile(arena, "waspinator_gs_deluxe", false, "Trial: waspinator_gs_deluxe", jsonout.json_list([vec2(10, 5), vec2(11, 7)]))
+  else if col == 16 then challenge_encounter_tile(arena, "drift_cin_aoe", false, "Trial: drift_cin_aoe", jsonout.json_list([vec2(9, 16), vec2(11, 16)]))
+  else if col == 26 then challenge_encounter_tile(arena, "hotrod_cin_tlk", false, "Trial: hotrod_cin_tlk", jsonout.json_list([vec2(10, 27), vec2(11, 25)]))
+  else if col == 27 then challenge_encounter_tile(arena, "rodimusprime_gs_mp09", false, "Trial: rodimusprime_gs_mp09", jsonout.json_list([vec2(9, 27), vec2(9, 28), vec2(10, 26), vec2(10, 28)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(10, 27), vec2(11, 28)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_9_10(row: integer, col: integer): Json
+function challenge_tile_rows_9_10(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 9 then challenge_row_9(col)
-  else if row == 10 then challenge_row_10(col)
+  if row == 9 then challenge_row_9(arena, col)
+  else if row == 10 then challenge_row_10(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_11(col: integer): Json
+function challenge_row_11(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(10, 4), vec2(12, 4)]))
-  else if col == 7 then challenge_encounter_tile("jetfire_gs_leader2014", false, "Trial: jetfire_gs_leader2014", jsonout.json_list([vec2(10, 6), vec2(11, 8)]))
-  else if col == 8 then challenge_encounter_tile("blaster_gs_leader2016", false, "Trial: blaster_gs_leader2016", jsonout.json_list([vec2(11, 7), vec2(12, 9)]))
-  else if col == 16 then challenge_encounter_tile("prowl_gs_deluxe2016", false, "Trial: prowl_gs_deluxe2016", jsonout.json_list([vec2(10, 16), vec2(12, 16)]))
-  else if col == 24 then challenge_encounter_tile("skywarp_gs_leader2015", false, "Trial: skywarp_gs_leader2015", jsonout.json_list([vec2(11, 25), vec2(12, 23)]))
-  else if col == 25 then challenge_encounter_tile("thundercracker_gs_leader2015", false, "Trial: thundercracker_gs_leader2015", jsonout.json_list([vec2(10, 26), vec2(11, 24)]))
+  else if col == 7 then challenge_encounter_tile(arena, "jetfire_gs_leader2014", false, "Trial: jetfire_gs_leader2014", jsonout.json_list([vec2(10, 6), vec2(11, 8)]))
+  else if col == 8 then challenge_encounter_tile(arena, "blaster_gs_leader2016", false, "Trial: blaster_gs_leader2016", jsonout.json_list([vec2(11, 7), vec2(12, 9)]))
+  else if col == 16 then challenge_encounter_tile(arena, "prowl_gs_deluxe2016", false, "Trial: prowl_gs_deluxe2016", jsonout.json_list([vec2(10, 16), vec2(12, 16)]))
+  else if col == 24 then challenge_encounter_tile(arena, "skywarp_gs_leader2015", false, "Trial: skywarp_gs_leader2015", jsonout.json_list([vec2(11, 25), vec2(12, 23)]))
+  else if col == 25 then challenge_encounter_tile(arena, "thundercracker_gs_leader2015", false, "Trial: thundercracker_gs_leader2015", jsonout.json_list([vec2(10, 26), vec2(11, 24)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(10, 28), vec2(12, 28)]))
   else filler_tile() end
 end
 
-function challenge_row_12(col: integer): Json
+function challenge_row_12(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(11, 4), vec2(13, 4)]))
-  else if col == 9 then challenge_encounter_tile("soundwave_gs", false, "Trial: soundwave_gs", jsonout.json_list([vec2(11, 8), vec2(13, 10)]))
-  else if col == 16 then challenge_encounter_tile("ironhide_cin_rotf", false, "Trial: ironhide_cin_rotf", jsonout.json_list([vec2(11, 16), vec2(13, 16)]))
-  else if col == 23 then challenge_encounter_tile("sunstreaker_gs_deluxe2008", false, "Trial: sunstreaker_gs_deluxe2008", jsonout.json_list([vec2(11, 24), vec2(13, 22)]))
+  else if col == 9 then challenge_encounter_tile(arena, "soundwave_gs", false, "Trial: soundwave_gs", jsonout.json_list([vec2(11, 8), vec2(13, 10)]))
+  else if col == 16 then challenge_encounter_tile(arena, "ironhide_cin_rotf", false, "Trial: ironhide_cin_rotf", jsonout.json_list([vec2(11, 16), vec2(13, 16)]))
+  else if col == 23 then challenge_encounter_tile(arena, "sunstreaker_gs_deluxe2008", false, "Trial: sunstreaker_gs_deluxe2008", jsonout.json_list([vec2(11, 24), vec2(13, 22)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(11, 28), vec2(13, 28)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_11_12(row: integer, col: integer): Json
+function challenge_tile_rows_11_12(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 11 then challenge_row_11(col)
-  else if row == 12 then challenge_row_12(col)
+  if row == 11 then challenge_row_11(arena, col)
+  else if row == 12 then challenge_row_12(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_13(col: integer): Json
+function challenge_row_13(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(12, 4), vec2(14, 4)]))
-  else if col == 10 then challenge_encounter_tile("soundblaster_gs_mp13b", false, "Trial: soundblaster_gs_mp13b", jsonout.json_list([vec2(12, 9), vec2(13, 11)]))
-  else if col == 11 then challenge_encounter_tile("scorponok_bw_kabam", false, "Trial: scorponok_bw_kabam", jsonout.json_list([vec2(13, 10), vec2(14, 12)]))
-  else if col == 16 then challenge_encounter_tile("ironhide_gs_kabam", false, "Trial: ironhide_gs_kabam", jsonout.json_list([vec2(12, 16), vec2(14, 16)]))
-  else if col == 21 then challenge_encounter_tile("cyclonus_gs_uw06", false, "Trial: cyclonus_gs_uw06", jsonout.json_list([vec2(13, 22), vec2(14, 20)]))
-  else if col == 22 then challenge_encounter_tile("sideswipe_gs", false, "Trial: sideswipe_gs", jsonout.json_list([vec2(12, 23), vec2(13, 21)]))
+  else if col == 10 then challenge_encounter_tile(arena, "soundblaster_gs_mp13b", false, "Trial: soundblaster_gs_mp13b", jsonout.json_list([vec2(12, 9), vec2(13, 11)]))
+  else if col == 11 then challenge_encounter_tile(arena, "scorponok_bw_kabam", false, "Trial: scorponok_bw_kabam", jsonout.json_list([vec2(13, 10), vec2(14, 12)]))
+  else if col == 16 then challenge_encounter_tile(arena, "ironhide_gs_kabam", false, "Trial: ironhide_gs_kabam", jsonout.json_list([vec2(12, 16), vec2(14, 16)]))
+  else if col == 21 then challenge_encounter_tile(arena, "cyclonus_gs_uw06", false, "Trial: cyclonus_gs_uw06", jsonout.json_list([vec2(13, 22), vec2(14, 20)]))
+  else if col == 22 then challenge_encounter_tile(arena, "sideswipe_gs", false, "Trial: sideswipe_gs", jsonout.json_list([vec2(12, 23), vec2(13, 21)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(12, 28), vec2(14, 28)]))
   else filler_tile() end
 end
 
-function challenge_row_14(col: integer): Json
+function challenge_row_14(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(13, 4), vec2(15, 3)]))
-  else if col == 12 then challenge_encounter_tile("wheeljack_gs_mp20", false, "Trial: wheeljack_gs_mp20", jsonout.json_list([vec2(13, 11), vec2(14, 13)]))
-  else if col == 13 then challenge_encounter_tile("ratchet_gs_kabam", false, "Trial: ratchet_gs_kabam", jsonout.json_list([vec2(14, 12), vec2(15, 14)]))
-  else if col == 16 then challenge_encounter_tile("slipstream_gs", false, "Trial: slipstream_gs", jsonout.json_list([vec2(13, 16), vec2(15, 16)]))
-  else if col == 19 then challenge_encounter_tile("dirge_gs_deluxe2008", false, "Trial: dirge_gs_deluxe2008", jsonout.json_list([vec2(14, 20), vec2(15, 18)]))
-  else if col == 20 then challenge_encounter_tile("cliffjumper_gs_kabam", false, "Trial: cliffjumper_gs_kabam", jsonout.json_list([vec2(13, 21), vec2(14, 19)]))
+  else if col == 12 then challenge_encounter_tile(arena, "wheeljack_gs_mp20", false, "Trial: wheeljack_gs_mp20", jsonout.json_list([vec2(13, 11), vec2(14, 13)]))
+  else if col == 13 then challenge_encounter_tile(arena, "ratchet_gs_kabam", false, "Trial: ratchet_gs_kabam", jsonout.json_list([vec2(14, 12), vec2(15, 14)]))
+  else if col == 16 then challenge_encounter_tile(arena, "slipstream_gs", false, "Trial: slipstream_gs", jsonout.json_list([vec2(13, 16), vec2(15, 16)]))
+  else if col == 19 then challenge_encounter_tile(arena, "dirge_gs_deluxe2008", false, "Trial: dirge_gs_deluxe2008", jsonout.json_list([vec2(14, 20), vec2(15, 18)]))
+  else if col == 20 then challenge_encounter_tile(arena, "cliffjumper_gs_kabam", false, "Trial: cliffjumper_gs_kabam", jsonout.json_list([vec2(13, 21), vec2(14, 19)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(13, 28), vec2(15, 29)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_13_14(row: integer, col: integer): Json
+function challenge_tile_rows_13_14(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 13 then challenge_row_13(col)
-  else if row == 14 then challenge_row_14(col)
+  if row == 13 then challenge_row_13(arena, col)
+  else if row == 14 then challenge_row_14(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_15(col: integer): Json
+function challenge_row_15(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 3 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(14, 4), vec2(16, 4)]))
-  else if col == 14 then challenge_encounter_tile("waspinator_gs_deluxe", false, "Trial: waspinator_gs_deluxe", jsonout.json_list([vec2(14, 13), vec2(15, 15)]))
-  else if col == 15 then challenge_encounter_tile("sharkticon_gs_tech", false, "Trial: sharkticon_gs_tech", jsonout.json_list([vec2(15, 14), vec2(16, 16)]))
-  else if col == 16 then challenge_encounter_tile("sharkticon_gs_tactician", false, "Trial: sharkticon_gs_tactician", jsonout.json_list([vec2(14, 16), vec2(16, 16)]))
-  else if col == 17 then challenge_encounter_tile("sharkticon_gs_warrior", false, "Trial: sharkticon_gs_warrior", jsonout.json_list([vec2(15, 18), vec2(16, 16)]))
-  else if col == 18 then challenge_encounter_tile("ramjet_gs_deluxe2008", false, "Trial: ramjet_gs_deluxe2008", jsonout.json_list([vec2(14, 19), vec2(15, 17)]))
+  else if col == 14 then challenge_encounter_tile(arena, "waspinator_gs_deluxe", false, "Trial: waspinator_gs_deluxe", jsonout.json_list([vec2(14, 13), vec2(15, 15)]))
+  else if col == 15 then challenge_encounter_tile(arena, "sharkticon_gs_tech", false, "Trial: sharkticon_gs_tech", jsonout.json_list([vec2(15, 14), vec2(16, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "sharkticon_gs_tactician", false, "Trial: sharkticon_gs_tactician", jsonout.json_list([vec2(14, 16), vec2(16, 16)]))
+  else if col == 17 then challenge_encounter_tile(arena, "sharkticon_gs_warrior", false, "Trial: sharkticon_gs_warrior", jsonout.json_list([vec2(15, 18), vec2(16, 16)]))
+  else if col == 18 then challenge_encounter_tile(arena, "ramjet_gs_deluxe2008", false, "Trial: ramjet_gs_deluxe2008", jsonout.json_list([vec2(14, 19), vec2(15, 17)]))
   else if col == 29 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(14, 28), vec2(16, 28)]))
   else filler_tile() end
 end
 
-function challenge_row_16(col: integer): Json
+function challenge_row_16(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(15, 3), vec2(17, 4)]))
   else if col == 16 then start_tile(jsonout.json_list([vec2(15, 15), vec2(15, 16), vec2(15, 17), vec2(17, 15), vec2(17, 16), vec2(17, 17)]))
@@ -2136,243 +2144,243 @@ function challenge_row_16(col: integer): Json
   else filler_tile() end
 end
 
-function challenge_tile_rows_15_16(row: integer, col: integer): Json
+function challenge_tile_rows_15_16(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 15 then challenge_row_15(col)
-  else if row == 16 then challenge_row_16(col)
+  if row == 15 then challenge_row_15(arena, col)
+  else if row == 16 then challenge_row_16(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_17(col: integer): Json
+function challenge_row_17(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(16, 4), vec2(18, 4)]))
-  else if col == 14 then challenge_encounter_tile("bonecrusher_cin_rotf", false, "Trial: bonecrusher_cin_rotf", jsonout.json_list([vec2(17, 15), vec2(18, 13)]))
-  else if col == 15 then challenge_encounter_tile("sharkticon_gs_demolition", false, "Trial: sharkticon_gs_demolition", jsonout.json_list([vec2(16, 16), vec2(17, 14)]))
-  else if col == 16 then challenge_encounter_tile("sharkticon_gs_brawler", false, "Trial: sharkticon_gs_brawler", jsonout.json_list([vec2(16, 16), vec2(18, 16)]))
-  else if col == 17 then challenge_encounter_tile("sharkticon_gs_scout", false, "Trial: sharkticon_gs_scout", jsonout.json_list([vec2(16, 16), vec2(17, 18)]))
-  else if col == 18 then challenge_encounter_tile("kickback_gs_kabam", false, "Trial: kickback_gs_kabam", jsonout.json_list([vec2(17, 17), vec2(18, 19)]))
+  else if col == 14 then challenge_encounter_tile(arena, "bonecrusher_cin_rotf", false, "Trial: bonecrusher_cin_rotf", jsonout.json_list([vec2(17, 15), vec2(18, 13)]))
+  else if col == 15 then challenge_encounter_tile(arena, "sharkticon_gs_demolition", false, "Trial: sharkticon_gs_demolition", jsonout.json_list([vec2(16, 16), vec2(17, 14)]))
+  else if col == 16 then challenge_encounter_tile(arena, "sharkticon_gs_brawler", false, "Trial: sharkticon_gs_brawler", jsonout.json_list([vec2(16, 16), vec2(18, 16)]))
+  else if col == 17 then challenge_encounter_tile(arena, "sharkticon_gs_scout", false, "Trial: sharkticon_gs_scout", jsonout.json_list([vec2(16, 16), vec2(17, 18)]))
+  else if col == 18 then challenge_encounter_tile(arena, "kickback_gs_kabam", false, "Trial: kickback_gs_kabam", jsonout.json_list([vec2(17, 17), vec2(18, 19)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(16, 28), vec2(18, 28)]))
   else filler_tile() end
 end
 
-function challenge_row_18(col: integer): Json
+function challenge_row_18(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(17, 4), vec2(19, 4)]))
-  else if col == 12 then challenge_encounter_tile("mixmaster_cin_rotf", false, "Trial: mixmaster_cin_rotf", jsonout.json_list([vec2(18, 13), vec2(19, 11)]))
-  else if col == 13 then challenge_encounter_tile("hound_cin_tlk", false, "Trial: hound_cin_tlk", jsonout.json_list([vec2(17, 14), vec2(18, 12)]))
-  else if col == 16 then challenge_encounter_tile("tantrum_gs_kabam", false, "Trial: tantrum_gs_kabam", jsonout.json_list([vec2(17, 16), vec2(19, 16)]))
-  else if col == 19 then challenge_encounter_tile("barricade_cin_dotm", false, "Trial: barricade_cin_dotm", jsonout.json_list([vec2(17, 18), vec2(18, 20)]))
-  else if col == 20 then challenge_encounter_tile("jazz_gs_twm05", false, "Trial: jazz_gs_twm05", jsonout.json_list([vec2(18, 19), vec2(19, 21)]))
+  else if col == 12 then challenge_encounter_tile(arena, "mixmaster_cin_rotf", false, "Trial: mixmaster_cin_rotf", jsonout.json_list([vec2(18, 13), vec2(19, 11)]))
+  else if col == 13 then challenge_encounter_tile(arena, "hound_cin_tlk", false, "Trial: hound_cin_tlk", jsonout.json_list([vec2(17, 14), vec2(18, 12)]))
+  else if col == 16 then challenge_encounter_tile(arena, "tantrum_gs_kabam", false, "Trial: tantrum_gs_kabam", jsonout.json_list([vec2(17, 16), vec2(19, 16)]))
+  else if col == 19 then challenge_encounter_tile(arena, "barricade_cin_dotm", false, "Trial: barricade_cin_dotm", jsonout.json_list([vec2(17, 18), vec2(18, 20)]))
+  else if col == 20 then challenge_encounter_tile(arena, "jazz_gs_twm05", false, "Trial: jazz_gs_twm05", jsonout.json_list([vec2(18, 19), vec2(19, 21)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(17, 28), vec2(19, 28)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_17_18(row: integer, col: integer): Json
+function challenge_tile_rows_17_18(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 17 then challenge_row_17(col)
-  else if row == 18 then challenge_row_18(col)
+  if row == 17 then challenge_row_17(arena, col)
+  else if row == 18 then challenge_row_18(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_19(col: integer): Json
+function challenge_row_19(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(18, 4), vec2(20, 4)]))
-  else if col == 10 then challenge_encounter_tile("necrotronus_gs_kabam", false, "Trial: necrotronus_gs_kabam", jsonout.json_list([vec2(19, 11), vec2(20, 9)]))
-  else if col == 11 then challenge_encounter_tile("grindor_cin_rotf", false, "Trial: grindor_cin_rotf", jsonout.json_list([vec2(18, 12), vec2(19, 10)]))
-  else if col == 16 then challenge_encounter_tile("rhinox_gs_voyager2014", false, "Trial: rhinox_gs_voyager2014", jsonout.json_list([vec2(18, 16), vec2(20, 16)]))
-  else if col == 21 then challenge_encounter_tile("mirage_gs_deluxe2016", false, "Trial: mirage_gs_deluxe2016", jsonout.json_list([vec2(18, 20), vec2(19, 22)]))
-  else if col == 22 then challenge_encounter_tile("bumblebee_gs_kabam", false, "Trial: bumblebee_gs_kabam", jsonout.json_list([vec2(19, 21), vec2(20, 23)]))
+  else if col == 10 then challenge_encounter_tile(arena, "necrotronus_gs_kabam", false, "Trial: necrotronus_gs_kabam", jsonout.json_list([vec2(19, 11), vec2(20, 9)]))
+  else if col == 11 then challenge_encounter_tile(arena, "grindor_cin_rotf", false, "Trial: grindor_cin_rotf", jsonout.json_list([vec2(18, 12), vec2(19, 10)]))
+  else if col == 16 then challenge_encounter_tile(arena, "rhinox_gs_voyager2014", false, "Trial: rhinox_gs_voyager2014", jsonout.json_list([vec2(18, 16), vec2(20, 16)]))
+  else if col == 21 then challenge_encounter_tile(arena, "mirage_gs_deluxe2016", false, "Trial: mirage_gs_deluxe2016", jsonout.json_list([vec2(18, 20), vec2(19, 22)]))
+  else if col == 22 then challenge_encounter_tile(arena, "bumblebee_gs_kabam", false, "Trial: bumblebee_gs_kabam", jsonout.json_list([vec2(19, 21), vec2(20, 23)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(18, 28), vec2(20, 28)]))
   else filler_tile() end
 end
 
-function challenge_row_20(col: integer): Json
+function challenge_row_20(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 4 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(19, 4), vec2(20, 5)]))
   else if col == 5 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(20, 4), vec2(21, 5)]))
-  else if col == 9 then challenge_encounter_tile("bonecrusher_cin_rotf", false, "Trial: bonecrusher_cin_rotf", jsonout.json_list([vec2(19, 10), vec2(21, 8)]))
-  else if col == 16 then challenge_encounter_tile("motormaster_gs_voyager2015", false, "Trial: motormaster_gs_voyager2015", jsonout.json_list([vec2(19, 16), vec2(21, 16)]))
-  else if col == 23 then challenge_encounter_tile("bumblebee_cin_dotm", false, "Trial: bumblebee_cin_dotm", jsonout.json_list([vec2(19, 22), vec2(21, 24)]))
+  else if col == 9 then challenge_encounter_tile(arena, "bonecrusher_cin_rotf", false, "Trial: bonecrusher_cin_rotf", jsonout.json_list([vec2(19, 10), vec2(21, 8)]))
+  else if col == 16 then challenge_encounter_tile(arena, "motormaster_gs_voyager2015", false, "Trial: motormaster_gs_voyager2015", jsonout.json_list([vec2(19, 16), vec2(21, 16)]))
+  else if col == 23 then challenge_encounter_tile(arena, "bumblebee_cin_dotm", false, "Trial: bumblebee_cin_dotm", jsonout.json_list([vec2(19, 22), vec2(21, 24)]))
   else if col == 27 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(20, 28), vec2(21, 27)]))
   else if col == 28 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(19, 28), vec2(20, 27)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_19_20(row: integer, col: integer): Json
+function challenge_tile_rows_19_20(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 19 then challenge_row_19(col)
-  else if row == 20 then challenge_row_20(col)
+  if row == 19 then challenge_row_19(arena, col)
+  else if row == 20 then challenge_row_20(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_21(col: integer): Json
+function challenge_row_21(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 5 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(20, 5), vec2(22, 6)]))
-  else if col == 7 then challenge_encounter_tile("mixmaster_cin_rotf", false, "Trial: mixmaster_cin_rotf", jsonout.json_list([vec2(21, 8), vec2(22, 6)]))
-  else if col == 8 then challenge_encounter_tile("hound_cin_tlk", false, "Trial: hound_cin_tlk", jsonout.json_list([vec2(20, 9), vec2(21, 7)]))
-  else if col == 16 then challenge_encounter_tile("ultramagnus_gs_leader", false, "Trial: ultramagnus_gs_leader", jsonout.json_list([vec2(20, 16), vec2(22, 16)]))
-  else if col == 24 then challenge_encounter_tile("arcee_gs_deluxe2014", false, "Trial: arcee_gs_deluxe2014", jsonout.json_list([vec2(20, 23), vec2(21, 25)]))
-  else if col == 25 then challenge_encounter_tile("windblade_gs", false, "Trial: windblade_gs", jsonout.json_list([vec2(21, 24), vec2(22, 26)]))
+  else if col == 7 then challenge_encounter_tile(arena, "mixmaster_cin_rotf", false, "Trial: mixmaster_cin_rotf", jsonout.json_list([vec2(21, 8), vec2(22, 6)]))
+  else if col == 8 then challenge_encounter_tile(arena, "hound_cin_tlk", false, "Trial: hound_cin_tlk", jsonout.json_list([vec2(20, 9), vec2(21, 7)]))
+  else if col == 16 then challenge_encounter_tile(arena, "ultramagnus_gs_leader", false, "Trial: ultramagnus_gs_leader", jsonout.json_list([vec2(20, 16), vec2(22, 16)]))
+  else if col == 24 then challenge_encounter_tile(arena, "arcee_gs_deluxe2014", false, "Trial: arcee_gs_deluxe2014", jsonout.json_list([vec2(20, 23), vec2(21, 25)]))
+  else if col == 25 then challenge_encounter_tile(arena, "windblade_gs", false, "Trial: windblade_gs", jsonout.json_list([vec2(21, 24), vec2(22, 26)]))
   else if col == 27 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(20, 27), vec2(22, 27)]))
   else filler_tile() end
 end
 
-function challenge_row_22(col: integer): Json
+function challenge_row_22(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
-  if col == 5 then challenge_encounter_tile("bonecrusher_cin_rotf", false, "Trial: bonecrusher_cin_rotf", jsonout.json_list([vec2(22, 6), vec2(23, 4)]))
-  else if col == 6 then challenge_encounter_tile("grindor_cin_rotf", false, "Trial: grindor_cin_rotf", jsonout.json_list([vec2(21, 5), vec2(21, 7), vec2(22, 5), vec2(23, 5)]))
-  else if col == 16 then challenge_encounter_tile("galvatron_gs_voyager2016", false, "Trial: galvatron_gs_voyager2016", jsonout.json_list([vec2(21, 16), vec2(23, 16)]))
-  else if col == 26 then challenge_encounter_tile("kickback_gs_kabam", false, "Trial: kickback_gs_kabam", jsonout.json_list([vec2(21, 25), vec2(22, 27), vec2(23, 26), vec2(23, 27)]))
-  else if col == 27 then challenge_encounter_tile("barricade_cin_dotm", false, "Trial: barricade_cin_dotm", jsonout.json_list([vec2(21, 27), vec2(22, 26), vec2(23, 28)]))
+  if col == 5 then challenge_encounter_tile(arena, "bonecrusher_cin_rotf", false, "Trial: bonecrusher_cin_rotf", jsonout.json_list([vec2(22, 6), vec2(23, 4)]))
+  else if col == 6 then challenge_encounter_tile(arena, "grindor_cin_rotf", false, "Trial: grindor_cin_rotf", jsonout.json_list([vec2(21, 5), vec2(21, 7), vec2(22, 5), vec2(23, 5)]))
+  else if col == 16 then challenge_encounter_tile(arena, "galvatron_gs_voyager2016", false, "Trial: galvatron_gs_voyager2016", jsonout.json_list([vec2(21, 16), vec2(23, 16)]))
+  else if col == 26 then challenge_encounter_tile(arena, "kickback_gs_kabam", false, "Trial: kickback_gs_kabam", jsonout.json_list([vec2(21, 25), vec2(22, 27), vec2(23, 26), vec2(23, 27)]))
+  else if col == 27 then challenge_encounter_tile(arena, "barricade_cin_dotm", false, "Trial: barricade_cin_dotm", jsonout.json_list([vec2(21, 27), vec2(22, 26), vec2(23, 28)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_21_22(row: integer, col: integer): Json
+function challenge_tile_rows_21_22(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 21 then challenge_row_21(col)
-  else if row == 22 then challenge_row_22(col)
+  if row == 21 then challenge_row_21(arena, col)
+  else if row == 22 then challenge_row_22(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_23(col: integer): Json
+function challenge_row_23(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
-  if col == 4 then challenge_encounter_tile("necrotronus_gs_kabam", true, "Trial: necrotronus_gs_kabam", jsonout.json_list([vec2(22, 5), vec2(23, 5)]))
+  if col == 4 then challenge_encounter_tile(arena, "necrotronus_gs_kabam", true, "Trial: necrotronus_gs_kabam", jsonout.json_list([vec2(22, 5), vec2(23, 5)]))
   else if col == 5 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(22, 6), vec2(23, 4), vec2(23, 6)]))
   else if col == 6 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(23, 5), vec2(24, 6)]))
-  else if col == 16 then challenge_encounter_tile("megatron_cin_rotf", false, "Trial: megatron_cin_rotf", jsonout.json_list([vec2(22, 16), vec2(24, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "megatron_cin_rotf", false, "Trial: megatron_cin_rotf", jsonout.json_list([vec2(22, 16), vec2(24, 16)]))
   else if col == 26 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(22, 26), vec2(24, 26)]))
   else if col == 27 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(22, 26), vec2(23, 28)]))
-  else if col == 28 then challenge_encounter_tile("cheetor_bw_transmetal", true, "Trial: cheetor_bw_transmetal", jsonout.json_list([vec2(22, 27), vec2(23, 27)]))
+  else if col == 28 then challenge_encounter_tile(arena, "cheetor_bw_transmetal", true, "Trial: cheetor_bw_transmetal", jsonout.json_list([vec2(22, 27), vec2(23, 27)]))
   else filler_tile() end
 end
 
-function challenge_row_24(col: integer): Json
+function challenge_row_24(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 6 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(23, 6), vec2(24, 7)]))
   else if col == 7 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(24, 6), vec2(25, 7)]))
-  else if col == 16 then challenge_encounter_tile("optimusprimal_bw_mp32", false, "Trial: optimusprimal_bw_mp32", jsonout.json_list([vec2(23, 16), vec2(25, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "optimusprimal_bw_mp32", false, "Trial: optimusprimal_bw_mp32", jsonout.json_list([vec2(23, 16), vec2(25, 16)]))
   else if col == 25 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(24, 26), vec2(25, 25)]))
   else if col == 26 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(23, 26), vec2(24, 25)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_23_24(row: integer, col: integer): Json
+function challenge_tile_rows_23_24(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 23 then challenge_row_23(col)
-  else if row == 24 then challenge_row_24(col)
+  if row == 23 then challenge_row_23(arena, col)
+  else if row == 24 then challenge_row_24(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_25(col: integer): Json
+function challenge_row_25(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 7 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(24, 7), vec2(25, 8)]))
   else if col == 8 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(25, 7), vec2(26, 8)]))
-  else if col == 16 then challenge_encounter_tile("optimusprime_cin_tf", false, "Trial: optimusprime_cin_tf", jsonout.json_list([vec2(24, 16), vec2(26, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "optimusprime_cin_tf", false, "Trial: optimusprime_cin_tf", jsonout.json_list([vec2(24, 16), vec2(26, 16)]))
   else if col == 24 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(25, 25), vec2(26, 24)]))
   else if col == 25 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(24, 25), vec2(25, 24)]))
   else filler_tile() end
 end
 
-function challenge_row_26(col: integer): Json
+function challenge_row_26(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 8 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(25, 8), vec2(27, 9)]))
-  else if col == 16 then challenge_encounter_tile("grimlock_gs_mp08", false, "Trial: grimlock_gs_mp08", jsonout.json_list([vec2(25, 16), vec2(27, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "grimlock_gs_mp08", false, "Trial: grimlock_gs_mp08", jsonout.json_list([vec2(25, 16), vec2(27, 16)]))
   else if col == 24 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(25, 24), vec2(27, 23)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_25_26(row: integer, col: integer): Json
+function challenge_tile_rows_25_26(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 25 then challenge_row_25(col)
-  else if row == 26 then challenge_row_26(col)
+  if row == 25 then challenge_row_25(arena, col)
+  else if row == 26 then challenge_row_26(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_27(col: integer): Json
+function challenge_row_27(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 9 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(26, 8), vec2(27, 10)]))
   else if col == 10 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(27, 9), vec2(28, 10)]))
-  else if col == 16 then challenge_encounter_tile("tantrum_gs_kabam", false, "Trial: tantrum_gs_kabam", jsonout.json_list([vec2(26, 16), vec2(28, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "tantrum_gs_kabam", false, "Trial: tantrum_gs_kabam", jsonout.json_list([vec2(26, 16), vec2(28, 16)]))
   else if col == 22 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(27, 23), vec2(28, 22)]))
   else if col == 23 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(26, 24), vec2(27, 22)]))
   else filler_tile() end
 end
 
-function challenge_row_28(col: integer): Json
+function challenge_row_28(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 10 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(27, 10), vec2(28, 11)]))
   else if col == 11 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(28, 10), vec2(29, 12)]))
-  else if col == 16 then challenge_encounter_tile("rhinox_gs_voyager2014", false, "Trial: rhinox_gs_voyager2014", jsonout.json_list([vec2(27, 16), vec2(29, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "rhinox_gs_voyager2014", false, "Trial: rhinox_gs_voyager2014", jsonout.json_list([vec2(27, 16), vec2(29, 16)]))
   else if col == 21 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(28, 22), vec2(29, 20)]))
   else if col == 22 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(27, 22), vec2(28, 21)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_27_28(row: integer, col: integer): Json
+function challenge_tile_rows_27_28(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 27 then challenge_row_27(col)
-  else if row == 28 then challenge_row_28(col)
+  if row == 27 then challenge_row_27(arena, col)
+  else if row == 28 then challenge_row_28(arena, col)
   else filler_tile() end
 end
 
-function challenge_row_29(col: integer): Json
+function challenge_row_29(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 12 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(28, 11), vec2(29, 13)]))
   else if col == 13 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(29, 12), vec2(30, 14)]))
-  else if col == 16 then challenge_encounter_tile("motormaster_gs_voyager2015", false, "Trial: motormaster_gs_voyager2015", jsonout.json_list([vec2(28, 16), vec2(30, 16)]))
+  else if col == 16 then challenge_encounter_tile(arena, "motormaster_gs_voyager2015", false, "Trial: motormaster_gs_voyager2015", jsonout.json_list([vec2(28, 16), vec2(30, 16)]))
   else if col == 19 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(29, 20), vec2(30, 18)]))
   else if col == 20 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(28, 21), vec2(29, 19)]))
   else filler_tile() end
 end
 
-function challenge_row_30(col: integer): Json
+function challenge_row_30(arena: BoardTerrain, col: integer): Json
   intent: build the tiles of one challenge row by column
   if col == 14 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(29, 13), vec2(30, 15)]))
   else if col == 15 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(30, 14), vec2(30, 16)]))
-  else if col == 16 then challenge_encounter_tile("megatron_gs_leader2015", true, "Trial: megatron_gs_leader2015", jsonout.json_list([vec2(29, 16), vec2(30, 15), vec2(30, 17)]))
+  else if col == 16 then challenge_encounter_tile(arena, "megatron_gs_leader2015", true, "Trial: megatron_gs_leader2015", jsonout.json_list([vec2(29, 16), vec2(30, 15), vec2(30, 17)]))
   else if col == 17 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(30, 16), vec2(30, 18)]))
   else if col == 18 then middle_tile_custom("Nexus Ring", jsonout.json_list([vec2(29, 19), vec2(30, 17)]))
   else filler_tile() end
 end
 
-function challenge_tile_rows_29_30(row: integer, col: integer): Json
+function challenge_tile_rows_29_30(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row by dispatching to its row function
-  if row == 29 then challenge_row_29(col)
-  else if row == 30 then challenge_row_30(col)
+  if row == 29 then challenge_row_29(arena, col)
+  else if row == 30 then challenge_row_30(arena, col)
   else filler_tile() end
 end
 
-function challenge_tile_upper(row: integer, col: integer): Json
+function challenge_tile_upper(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for rows 23 to 30
-  if row >= 23 and row <= 24 then challenge_tile_rows_23_24(row, col)
-  else if row >= 25 and row <= 26 then challenge_tile_rows_25_26(row, col)
-  else if row >= 27 and row <= 28 then challenge_tile_rows_27_28(row, col)
-  else if row >= 29 and row <= 30 then challenge_tile_rows_29_30(row, col)
+  if row >= 23 and row <= 24 then challenge_tile_rows_23_24(arena, row, col)
+  else if row >= 25 and row <= 26 then challenge_tile_rows_25_26(arena, row, col)
+  else if row >= 27 and row <= 28 then challenge_tile_rows_27_28(arena, row, col)
+  else if row >= 29 and row <= 30 then challenge_tile_rows_29_30(arena, row, col)
   else
     filler_tile()
   end
 end
 
-function challenge_tile_middle(row: integer, col: integer): Json
+function challenge_tile_middle(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for rows 15 to 22
-  if row >= 15 and row <= 16 then challenge_tile_rows_15_16(row, col)
-  else if row >= 17 and row <= 18 then challenge_tile_rows_17_18(row, col)
-  else if row >= 19 and row <= 20 then challenge_tile_rows_19_20(row, col)
-  else if row >= 21 and row <= 22 then challenge_tile_rows_21_22(row, col)
+  if row >= 15 and row <= 16 then challenge_tile_rows_15_16(arena, row, col)
+  else if row >= 17 and row <= 18 then challenge_tile_rows_17_18(arena, row, col)
+  else if row >= 19 and row <= 20 then challenge_tile_rows_19_20(arena, row, col)
+  else if row >= 21 and row <= 22 then challenge_tile_rows_21_22(arena, row, col)
   else
-    challenge_tile_upper(row, col)
+    challenge_tile_upper(arena, row, col)
   end
 end
 
-function challenge_tile(row: integer, col: integer): Json
+function challenge_tile(arena: BoardTerrain, row: integer, col: integer): Json
   intent: build the challenge tile for a row and column
-  if row == 6 then challenge_tile_rows_6_6(row, col)
-  else if row >= 7 and row <= 8 then challenge_tile_rows_7_8(row, col)
-  else if row >= 9 and row <= 10 then challenge_tile_rows_9_10(row, col)
-  else if row >= 11 and row <= 12 then challenge_tile_rows_11_12(row, col)
-  else if row >= 13 and row <= 14 then challenge_tile_rows_13_14(row, col)
+  if row == 6 then challenge_tile_rows_6_6(arena, row, col)
+  else if row >= 7 and row <= 8 then challenge_tile_rows_7_8(arena, row, col)
+  else if row >= 9 and row <= 10 then challenge_tile_rows_9_10(arena, row, col)
+  else if row >= 11 and row <= 12 then challenge_tile_rows_11_12(arena, row, col)
+  else if row >= 13 and row <= 14 then challenge_tile_rows_13_14(arena, row, col)
   else
-    challenge_tile_middle(row, col)
+    challenge_tile_middle(arena, row, col)
   end
 end
 
@@ -2389,7 +2397,7 @@ public function challenge_can_move(sx: integer, sy: integer, nx: integer, ny: in
     challenge_is_walkable(sx, sy)
   else
     mutable found: boolean = false
-    for link in jsonout.list_items(jsonout.obj_get(challenge_tile(sx, sy), "links")) do
+    for link in jsonout.list_items(jsonout.obj_get(challenge_tile(BoardTerrain { theme: "", tod: -1 }, sx, sy), "links")) do
       if jsonout.as_int(jsonout.obj_get(link, "x")) == nx and jsonout.as_int(jsonout.obj_get(link, "y")) == ny then set found = true end
     end
     found
@@ -2398,17 +2406,17 @@ end
 
 public function challenge_is_walkable(x: integer, y: integer): boolean
   intent: check
-  jsonout.as_bool(jsonout.obj_get(challenge_tile(x, y), "walkable"))
+  jsonout.as_bool(jsonout.obj_get(challenge_tile(BoardTerrain { theme: "", tod: -1 }, x, y), "walkable"))
 end
 
 public function challenge_has_encounter_at(x: integer, y: integer): boolean
   intent: check
-  jsonout.obj_has(challenge_tile(x, y), "boss")
+  jsonout.obj_has(challenge_tile(BoardTerrain { theme: "", tod: -1 }, x, y), "boss")
 end
 
 public function challenge_encounter_at(x: integer, y: integer): QuestEncounter
   intent: get
-  let tile: Json = challenge_tile(x, y)
+  let tile: Json = challenge_tile(BoardTerrain { theme: "", tod: -1 }, x, y)
   QuestEncounter { key: jsonout.as_text(jsonout.obj_get(tile, "boss")), final_boss: jsonout.obj_has(tile, "final") and jsonout.as_bool(jsonout.obj_get(tile, "final")), label: jsonout.as_text(jsonout.obj_get(tile, "lab")) }
 end
 
@@ -2456,13 +2464,15 @@ end
 
 function build_challenge_map(qid: text): Json
   intent: build
+  let pool: a list of text = arena_pool_for(qid)
   mutable grid: a list of Json = []
   mutable row: integer = 0
   while row < 33 do
+    let arena: BoardTerrain = pick_arena_from_pool(qid, row, pool, "", -1)
     mutable tiles: a list of Json = []
     mutable col: integer = 0
     while col < 33 do
-      set tiles = append(tiles, challenge_tile(row, col))
+      set tiles = append(tiles, challenge_tile(arena, row, col))
       set col = col + 1
     end
     set grid = append(grid, jsonout.json_list(tiles))

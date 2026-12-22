@@ -12,6 +12,7 @@ that state what the rules must guarantee and machine-checked proofs that they do
 |---|---|---|
 | `Raid.bend` | `Server/raid.lbl`: steps, fights, health | `raid_*` |
 | `Board.bend` | `Server/gamedata.lbl` story maps and `quest_can_move` | `board_*` |
+| `Arena.bend` | `Server/gamedata.lbl`: Karma Six arena policy and selection seed | `arena_*` |
 | `Walk.bend` | `Server/fakeserver.lbl` `moved_offsets`, `position_after_win` | `walk_*` |
 | `Abilities.bend` | `kit_abilities`, the roster, `Server/data/stat_modifiers.json` and `stat_mod_appears.json` | `abilities_*`, `kits_*` |
 | `Campaign.bend` | the verification switch in `bot_abilities`, `Server/data/campaign.json` and `campaign_batches.json` | `campaign_*`, `batches_*`, `kits_carry_verified_effects` |

@@ -1196,6 +1196,7 @@ end
 function run_slice3_tests_group_1(): integer
   intent: run
   mutable failed: integer = 0
+  set failed = failed + report("test_challenge_arena_matches_battle", test_challenge_arena_matches_battle(), "Karma Six preview and battle arenas disagree")
   set failed = failed + report("test_every_story_quest_varies_arenas_consistently_between_map_and_battle", test_every_story_quest_varies_arenas_consistently_between_map_and_battle(), "story arenas were not varied or disagreed between map and battle")
   set failed = failed + report("test_story_arena_selection_is_deterministic", test_story_arena_selection_is_deterministic(), "arena selection was not deterministic")
   set failed = failed + report("test_intermediate_map_tile_carries_an_authored_nonfinal_encounter", test_intermediate_map_tile_carries_an_authored_nonfinal_encounter(), "intermediate encounter tile was wrong")
@@ -1259,6 +1260,13 @@ end
 function arena_tile_entity(tile: Json, key: text): Json
   intent: read one encounter entity from a map tile
   jsonout.obj_get(jsonout.obj_get(tile, "entities"), key)
+end
+
+function test_challenge_arena_matches_battle(): boolean
+  intent: check the Karma Six boss preview against the battle at the same coordinates
+  let qid: text = gamedata.challenge_qid()
+  let grid: a list of Json = jsonout.list_items(jsonout.obj_get(gamedata.build_quest_map(qid), "grid"))
+  gamedata.quest_has_encounter_at(qid, 6, 16) and story_arena_consistent_at(qid, grid, 6, 16)
 end
 
 function story_arena_consistent_at(qid: text, grid: a list of Json, x: integer, y: integer): boolean
