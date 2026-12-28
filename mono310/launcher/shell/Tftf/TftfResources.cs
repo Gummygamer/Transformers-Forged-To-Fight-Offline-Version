@@ -256,11 +256,17 @@ public static class TftfResources
         FixMaterials(bundle.LoadAllAssets<Material>());
     }
 
+    static readonly System.Collections.Generic.HashSet<int> _fixedMaterialIds = new System.Collections.Generic.HashSet<int>();
+
     public static void FixMaterials(Material[] materials)
     {
         int fixedCount = 0, missing = 0;
         foreach (var m in materials)
         {
+            if (m == null) continue;
+            int id = m.GetInstanceID();
+            if (_fixedMaterialIds.Contains(id)) continue;
+            int matUnresolved = 0;
             // A dynamic font's material that ended up on a colour shader draws its alpha-only font texture as black
             // glyphs (an Alpha8 texture samples as rgb 0 in Unity 2020): give it the text shader, which takes the colour from the tint.
             var ft = m.HasProperty("_MainTex") ? m.mainTexture as Texture2D : null;     // mainTexture logs an error on a material without _MainTex
@@ -295,8 +301,13 @@ public static class TftfResources
                 }
 #endif
                 var shader = ShaderFallback.Find(kw.Substring(ShaderKeywordPrefix.Length));
-                m.DisableKeyword(kw);
-                if (shader != null) { m.shader = shader; fixedCount++; } else missing++;
+                if (shader != null) { m.DisableKeyword(kw); m.shader = shader; fixedCount++; }
+                else { missing++; matUnresolved++; }
+            }
+            if (matUnresolved == 0 && m.shader != null && m.shader.isSupported &&
+                !string.IsNullOrEmpty(m.shader.name) && m.shader.name != "Hidden/InternalErrorShader")
+            {
+                _fixedMaterialIds.Add(id);
             }
         }
         if (fixedCount + missing > 0) Debug.Log("[TFTF] material shaders fixed=" + fixedCount + " unresolved=" + missing);
@@ -340,7 +351,7 @@ public class TftfMaterialFixer : MonoBehaviour
     void Update()
     {
         if (Time.unscaledTime < _next) return;
-        _next = Time.unscaledTime + 0.2f;
+        _next = Time.unscaledTime + 0.5f;
         TftfResources.FixMaterials(Resources.FindObjectsOfTypeAll<Material>());
     }
 }
