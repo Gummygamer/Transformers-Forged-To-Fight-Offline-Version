@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.3](#13)
 - [1.2.3](#123)
 - [1.2.2](#122)
 - [1.2.1](#121)
@@ -43,6 +44,11 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.3
+
+- Daily Patrol and Daily Expedition are built into the iOS launcher. New routes are generated
+  on the device each UTC day using bundled Laya scores. Android keeps its optional 1.2 add-on.
 
 ## 1.2.3
 

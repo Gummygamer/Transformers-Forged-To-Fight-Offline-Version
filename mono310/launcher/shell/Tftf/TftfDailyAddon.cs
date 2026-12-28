@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Threading;
 using UnityEngine;
 
+#if !UNITY_IOS || UNITY_EDITOR
 public static class TftfDailyAddon
 {
     public const string FileName = "tftf-daily-missions-addon-1.2.zip";
@@ -152,3 +153,4 @@ public static class TftfDailyAddon
 
     public static void Restart() { TftfBootstrap.RestartApp(); }
 }
+#endif

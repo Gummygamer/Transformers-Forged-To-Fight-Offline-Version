@@ -264,6 +264,8 @@ def package_server(A):
     import zipfile
     sa = A / "StreamingAssets"
     sa.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("TFTF_TARGET") == "ios":
+        shutil.copytree(REPO / "mono310/launcher/shell/ios/daily", sa / "daily", dirs_exist_ok=True)
     with zipfile.ZipFile(sa / "tftf_server.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for f in SERVER_FILES:
             z.write(REPO / "Server" / f, f"Server/{f}")
