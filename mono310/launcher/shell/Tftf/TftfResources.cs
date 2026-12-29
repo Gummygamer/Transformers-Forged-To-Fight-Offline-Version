@@ -11,6 +11,21 @@ public static class TftfResources
     public static void Mount(AssetBundle bundle)
     {
         Bundle = bundle;
+        _missing.Clear();
+    }
+
+    // Lookups that found nothing (localized fonts, mostly): the game repeats them, each with an async load and an error with a
+    // stack trace. Only remembered once the converted bundle is mounted, so an early lookup cannot hide an asset of the bundle.
+    static readonly System.Collections.Generic.HashSet<string> _missing = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsKnownMissing(Type type, string path)
+    {
+        return !string.IsNullOrEmpty(path) && _missing.Contains(type.FullName + "|" + path);
+    }
+
+    public static void NoteMissing(Type type, string path)
+    {
+        if (Bundle != null && !string.IsNullOrEmpty(path)) _missing.Add(type.FullName + "|" + path);
     }
 
     // Move files of the 9.2.0 characters (the 3.1.0 moves bundle lacks them): the launcher copies the 9.2.0 APK's
@@ -256,11 +271,38 @@ public static class TftfResources
         FixMaterials(bundle.LoadAllAssets<Material>());
     }
 
+    // What a material looked like when it was last found clean. The instance id alone is not enough: a bundle material that
+    // Resources.UnloadUnusedAssets dropped comes back under the same id with its stub shader and keyword again.
+    struct CleanState { public int Shader, Texture; }
+    static readonly System.Collections.Generic.Dictionary<int, CleanState> _cleanMaterials = new System.Collections.Generic.Dictionary<int, CleanState>();
+
+    static CleanState StateOf(Material m)
+    {
+        var tex = m.HasProperty("_MainTex") ? m.mainTexture : null;     // a reused material can be given a font texture later
+        return new CleanState { Shader = m.shader != null ? m.shader.GetInstanceID() : 0, Texture = tex != null ? tex.GetInstanceID() : 0 };
+    }
+
+    static bool HasShaderKeyword(Material m)
+    {
+        foreach (var kw in m.shaderKeywords) if (kw.StartsWith(ShaderKeywordPrefix, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    static bool IsStillClean(Material m)
+    {
+        CleanState seen;
+        if (!_cleanMaterials.TryGetValue(m.GetInstanceID(), out seen)) return false;
+        var now = StateOf(m);
+        return now.Shader == seen.Shader && now.Texture == seen.Texture && !HasShaderKeyword(m);
+    }
+
     public static void FixMaterials(Material[] materials)
     {
         int fixedCount = 0, missing = 0;
+        if (_cleanMaterials.Count > 8192) _cleanMaterials.Clear();      // ids of destroyed runtime materials pile up
         foreach (var m in materials)
         {
+            if (m == null || IsStillClean(m)) continue;
             // A dynamic font's material that ended up on a colour shader draws its alpha-only font texture as black
             // glyphs (an Alpha8 texture samples as rgb 0 in Unity 2020): give it the text shader, which takes the colour from the tint.
             var ft = m.HasProperty("_MainTex") ? m.mainTexture as Texture2D : null;     // mainTexture logs an error on a material without _MainTex
@@ -295,9 +337,11 @@ public static class TftfResources
                 }
 #endif
                 var shader = ShaderFallback.Find(kw.Substring(ShaderKeywordPrefix.Length));
-                m.DisableKeyword(kw);
-                if (shader != null) { m.shader = shader; fixedCount++; } else missing++;
+                if (shader != null) { m.DisableKeyword(kw); m.shader = shader; fixedCount++; }
+                else missing++;             // keeps its keyword, so a later pass tries again
             }
+            if (m.shader != null && m.shader.isSupported && m.shader.name != "Hidden/InternalErrorShader" && !HasShaderKeyword(m))
+                _cleanMaterials[m.GetInstanceID()] = StateOf(m);
         }
         if (fixedCount + missing > 0) Debug.Log("[TFTF] material shaders fixed=" + fixedCount + " unresolved=" + missing);
     }
@@ -340,7 +384,7 @@ public class TftfMaterialFixer : MonoBehaviour
     void Update()
     {
         if (Time.unscaledTime < _next) return;
-        _next = Time.unscaledTime + 0.2f;
+        _next = Time.unscaledTime + 0.5f;
         TftfResources.FixMaterials(Resources.FindObjectsOfTypeAll<Material>());
     }
 }

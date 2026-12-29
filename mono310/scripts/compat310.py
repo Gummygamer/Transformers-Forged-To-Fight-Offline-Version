@@ -1713,6 +1713,55 @@ def online_pvp(main):
     for rel in ("StatModifierController.cs", "GetRandom_BuffValue.cs", "CreateArea_BuffEffect.cs"):
         replace_in(main, rel, "Random.value", "TftfNet.RandomValue(-1)", "P54 buff rolls")
 
+ODR_HELPERS = """		// P77: bundles that nearly every character or map needs without listing them as dependencies.
+		private static readonly string[] TftfSharedBundles = { "character_anim_procedural", "character_mergecharacters_procedural", "character_fx_procedural",
+			"character_audio_procedural", "character_matinee_procedural", "assets_common", "common" };
+
+		private string[] TftfBundlesFor(string bundle)
+		{
+			List<string> wanted = new List<string> { bundle };
+			foreach (string dependency in _odrManifest.GetFlattenedAssetBundleDependencies(bundle))
+			{
+				string name = FormatAssetBundleName(dependency);
+				if (!wanted.Contains(name)) wanted.Add(name);
+			}
+			foreach (string shared in TftfSharedBundles)
+			{
+				if (!wanted.Contains(shared) && !ValidateLoadedAssetBundle(shared)) wanted.Add(shared);
+			}
+			return wanted.ToArray();
+		}
+
+		private static bool TftfSkipEntry(ZipEntry entry, OpenArchiveOptions options, string[] requested)
+		{
+			if (entry == null || requested == null || requested.Length == 0) return false;
+			if ((options & (OpenArchiveOptions.Extract | OpenArchiveOptions.LoadTocs | OpenArchiveOptions.RawFiles)) != 0) return false;
+			return !entry.IsFile || Array.FindIndex(requested, r => string.Equals(r, FormatAssetBundleName(entry.Name), StringComparison.OrdinalIgnoreCase)) < 0;
+		}
+
+"""
+
+def odr_fast_open(fp):
+    """P77: a request for one bundle opens only that bundle, its dependencies and the shared ones, instead of spending a
+    frame on (and loading) each of the 500+ entries of the unified WAD. Signature and single-line anchors only."""
+    F = "EB/Sparx/ODRManager.cs"
+    replace_in(fp, F, r"(?m)^(?=\t\tpublic IEnumerator OpenWad\([^\n]*string\[\] requestedAssetBundles)", lambda m: ODR_HELPERS,
+               "P77 ODRManager bundle filter helpers", regex=True)
+    replace_in(fp, F, "\t\t\t\tif (iterativeYield)\n",
+               "\t\t\t\tif (TftfSkipEntry(zipEntry, openArchiveOptions, requestedAssetBundles)) continue;\n\t\t\t\tif (iterativeYield)\n",
+               "P77 ODRManager.OpenWad skips entries nobody asked for")
+    replace_in(fp, F, "options, new string[1] { assetBundleName })", "options, TftfBundlesFor(assetBundleName), iterativeYield: false)",
+               "P77 ODRManager.LoadAssetBundle asks for dependencies in one pass")
+
+def missing_asset_cache(fp):
+    """P78: a Resources lookup that already failed answers at once (see TftfResources.NoteMissing)."""
+    replace_in(fp, "EB/Assets.cs", r"(IEnumerator LoadFromResources<T>\([^\n]*\n\t\t\{\n)",
+               r"\1\t\t\tif (TftfResources.IsKnownMissing(typeof(T), path))\n\t\t\t{\n\t\t\t\tcallback((T)null);\n\t\t\t\tyield break;\n\t\t\t}\n",
+               "P78 Assets.LoadFromResources known-missing shortcut", regex=True)
+    replace_in(fp, "EB/Assets.cs", r'(?m)^(\t+)(?=Debug\.LogError\("EB\.Assets\.DoLoadAsync: failed to get Asset)',
+               r"\1TftfResources.NoteMissing(typeof(T), path);\n\1",
+               "P78 Assets.LoadFromResources remembers a miss", regex=True)
+
 def vr(fp, main):
     """P53 (TFTF_VR=1 shell only): the game draws into the launcher's virtual screen (TftfVr), not the headset's
     display. Its screen size reads, touch reads and blits to the backbuffer go through TftfScreen and TftfInput,
@@ -1937,6 +1986,9 @@ def apply(assets: Path):
                r"(\tpublic void LoadMove\(MoveInfo moveInfo\)\n\t\t\{\n)",
                "\\1\t\t\tif (moveInfo != null && moveInfo._asset == null && !string.IsNullOrEmpty(moveInfo._name))\n\t\t\t{\n\t\t\t\tmoveInfo._asset = TftfResources.ResolveDonorMove(base.gameObject.name, moveInfo._name);\n\t\t\t}\n",
                "P_PROJ1 MoveSet resolve donor projectile alias moves", regex=True)
+    odr_fast_open(fp)
+    if os.environ.get("TFTF_SHELL") == "1":
+        missing_asset_cache(fp)
     if os.environ.get("TFTF_VR") == "1":
         vr(fp, main)
     log_driven(assets.parent)
