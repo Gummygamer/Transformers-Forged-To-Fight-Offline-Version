@@ -1,4 +1,4 @@
-"""Build the iOS score pack from the same fixed scenarios as DailyRoutes.java."""
+"""Build the score pack that the Android and iOS launchers sample daily routes from."""
 import sys
 from pathlib import Path
 
@@ -16,4 +16,4 @@ def build(model, output):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]), Path(__file__).resolve().parents[2] / "mono310/launcher/shell/ios/daily")
+    build(Path(sys.argv[1]), Path(__file__).resolve().parents[2] / "mono310/launcher/shell/daily")

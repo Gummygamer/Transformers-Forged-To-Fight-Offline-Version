@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.3.1](#131)
 - [1.3](#13)
 - [1.2.3](#123)
 - [1.2.2](#122)
@@ -44,6 +45,18 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.3.1
+
+**Fixed**
+
+- Android: Daily Patrol and Daily Expedition work without a separate file. The Daily button used to say no missions
+  were available until the 600 MB add-on was loaded.
+
+**Changed**
+
+- Android generates the daily routes the way iOS does, from Laya scores included in the app. The add-on and its
+  Settings button are gone, and an add-on loaded earlier is deleted at start-up to free its space.
 
 ## 1.3
 

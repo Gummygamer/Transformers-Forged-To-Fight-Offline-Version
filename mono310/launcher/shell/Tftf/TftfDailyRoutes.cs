@@ -1,11 +1,12 @@
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
 using System;
 using System.IO;
 using UnityEngine;
 
-// The model has only twelve possible inputs. The iOS pack stores their scores,
-// so sampling needs neither a native inference library nor downloaded code.
-public static class TftfDailyAddon
+// Newly authored. Generates the Daily Patrol and Daily Expedition routes for each UTC day. The Laya model has only
+// twelve possible inputs and the app ships their scores (launcher/shell/daily), so sampling needs neither an inference
+// library nor a download. The server reads the routes from Server/logs and uses its bundled ones when they are missing.
+public static class TftfDailyRoutes
 {
     static float[] ReadScores(Stream input)
     {
@@ -23,7 +24,7 @@ public static class TftfDailyAddon
         return values;
     }
 
-    // java.util.Random.nextDouble, matching DailyRoutes.java for a given UTC day.
+    // java.util.Random.nextDouble: the same routes as launcher 1.3 on iOS and the old Android add-on for a UTC day.
     sealed class DayRandom
     {
         const long Multiplier = 0x5DEECE66DL, Mask = (1L << 48) - 1;
@@ -76,15 +77,14 @@ public static class TftfDailyAddon
         File.Move(target + ".tmp", target);
     }
 
-    public static string ServerEnvironment(string root)
+    /// <summary>Writes today's and tomorrow's routes to dir, then keeps preparing the next day while the app is open.</summary>
+    public static void Start(string dir, byte[] scoreData)
     {
         try
         {
-            string path = Path.Combine(Application.streamingAssetsPath, "daily", "laya-scores-v1.bin");
-            var scores = ReadScores(File.OpenRead(path));
-            string dir = Path.Combine(root, "Server", "logs");
+            var scores = ReadScores(new MemoryStream(scoreData));
             Directory.CreateDirectory(dir);
-            // Prepare tomorrow before midnight, including when iOS suspends the app.
+            // Prepare tomorrow before midnight, including when the system suspends the app.
             Action prepare = () =>
             {
                 long day = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 86400;
@@ -101,10 +101,8 @@ public static class TftfDailyAddon
                     catch (Exception e) { Debug.LogWarning("[TFTF] daily routes: " + e.Message); }
                 }
             }) { IsBackground = true, Name = "DailyRoutes" }.Start();
-            return "TFTF_DAILY_MISSIONS=1\nTFTF_DAILY_DIR=" + dir + "\n";
         }
-        catch (Exception e) { Debug.LogWarning("[TFTF] daily scores: " + e.Message); }
-        return "TFTF_DAILY_MISSIONS=0\n";
+        catch (Exception e) { Debug.LogWarning("[TFTF] daily routes, using the bundled ones: " + e.Message); }
     }
 }
 #endif

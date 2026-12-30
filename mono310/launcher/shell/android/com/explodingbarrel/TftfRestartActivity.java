@@ -4,7 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 
 /**
- * Restarts the game in a fresh process (after the first-run installation or a daily missions add-on change).
+ * Restarts the game in a fresh process (after the first-run installation).
  * Runs in its own process (":restart"): it waits for the game's process to exit, then starts the game while this
  * activity is visible, which Android 14+ allows where a background start from an alarm is blocked.
  */

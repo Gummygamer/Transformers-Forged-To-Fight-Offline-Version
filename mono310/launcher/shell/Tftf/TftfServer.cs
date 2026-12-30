@@ -69,11 +69,20 @@ public static class TftfServer
         Directory.CreateDirectory(Path.Combine(root, "odr"));
         TftfStaticServer.Start(Path.Combine(root, "odr"));
         string log = Path.Combine(root, "server.log");
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+        if (process == null)     // before the server starts, so that it never sees today without a route
+        {
+            var scores = UnityWebRequest.Get(TftfLauncher.StreamUrl("daily/laya-scores-v1.bin"));
+            yield return scores.SendWebRequest();
+            if (scores.result == UnityWebRequest.Result.Success) TftfDailyRoutes.Start(Path.Combine(serverDir, "logs"), scores.downloadHandler.data);
+            else UnityEngine.Debug.LogWarning("[TFTF] daily scores missing, using the bundled routes: " + scores.error);
+        }
+#endif
 #if UNITY_IOS && !UNITY_EDITOR
         if (process == null)     // the interpreter lives as long as the app (it cannot be stopped from outside)
         {
             string env = "HTTP_PORT=" + Port + "\nTFTF_NO_SHELL=1\nLEGIBLE_BIND=127.0.0.1\nTFTF_TUTORIAL_BLOCKLIST=\nTFTF_ODR_DIR=" + Path.Combine(root, "odr") + "\n";
-            env += TftfDailyAddon.ServerEnvironment(root);
+            env += "TFTF_DAILY_DIR=" + Path.Combine(serverDir, "logs") + "\n";
             process = new System.Threading.Thread(() =>
             {
                 int code = tftf_legible_run(root, "Server/run_local.lbl", log, env);

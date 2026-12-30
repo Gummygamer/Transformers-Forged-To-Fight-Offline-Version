@@ -1063,7 +1063,7 @@ function daily_steps(qid: text): integer
 end
 
 function live_columns(encoded: text): a list of Json
-  intent: reject wrong starts, jumps or off-board columns from the optional Android worker
+  intent: reject wrong starts, jumps or off-board columns from the launcher
   if text_length(encoded) != 11 or not starts_with(encoded, "5") then return [] end
   mutable columns: a list of Json = []
   mutable previous: integer = 5
@@ -1078,8 +1078,8 @@ function live_columns(encoded: text): a list of Json
   columns
 end
 
-function android_columns(qid: text): a list of Json
-  intent: pin a fallback if the first preview or begin beats the Android worker
+function generated_columns(qid: text): a list of Json
+  intent: pin a fallback if the first preview or begin beats the launcher
   let dir: text = unwrap_or(env_get("TFTF_DAILY_DIR"), "")
   if dir == "" then return [] end
   let pin: text = path_join(dir, "fallback-" ++ qid)
@@ -1096,7 +1096,7 @@ end
 
 function daily_columns(qid: text): a list of Json
   intent: select one validated route from the offline model output
-  let live: a list of Json = android_columns(qid)
+  let live: a list of Json = generated_columns(qid)
   if length(live) == 11 then return live end
   let routes: a list of Json = jsonout.list_items(load_data("daily_routes"))
   let index: integer = (daily_day(qid) + daily_steps(qid)) % length(routes)

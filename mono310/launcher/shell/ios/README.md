@@ -87,14 +87,9 @@ and saturated sparks still glow. Scroll portraits, labels and frames past the te
 and check both edges of the panel. These variants expect `_MainTex_ST` and `_ClipSharpness`.
 If content still spills over, log the selected shader and check for multi-panel clipping parameters.
 
-### Daily missions (launcher 1.3)
+### Daily missions
 
-Daily Patrol and Daily Expedition are enabled automatically. The IPA includes the 36 Laya
-scores for all 12 fixed scenarios in `Data/Raw/daily` alongside the license and attribution.
-The launcher generates today's and tomorrow's routes on device before the server starts
-and checks for UTC rollover every minute. No separate download or Settings action is needed.
-
-To regenerate the scores from the [export environment](../../../../tools/daily_android/README.md),
-run `python tools/daily_android/build_ios_scores.py MODEL_DIR` before assembly.
-Run `python tools/daily_android/test_ios_routes.py` with .NET 8 and JDK 17+ to compare
-366 days of routes against the Android sampler.
+Daily Patrol and Daily Expedition are always on and share their code with Android: `Tftf/TftfDailyRoutes.cs` generates
+today's and tomorrow's routes before the server starts and checks for UTC rollover every minute. The IPA holds the
+Laya scores in `Data/Raw/daily` with the license and attribution. See
+[`tools/daily_routes`](../../../../tools/daily_routes/README.md) for the scores and the route test.

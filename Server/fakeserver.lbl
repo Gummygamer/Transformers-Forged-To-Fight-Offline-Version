@@ -3802,7 +3802,7 @@ function catalog_body(file: text): text
 end
 
 function daily_missions_enabled(): boolean
-  intent: report whether the Android launcher found the optional daily missions add-on
+  intent: report whether the launcher left daily missions on
   unwrap_or(env_get("TFTF_DAILY_MISSIONS"), "1") != "0"
 end
 

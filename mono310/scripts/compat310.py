@@ -1699,12 +1699,6 @@ def online_pvp(main):
     method_start("PVPUtil.cs", "public static void GenerateFightData(string scene, EB.Action<FightData, string> resultHandler)",
                  guard("TftfNetGlue.InterceptFightData(scene, resultHandler)"), "P54 online fight data")
     after("PVPScreen.cs", "\tprotected override void CacheReferences()\n\t{\n", "\t\tTftfNetGlue.MarkArena(this);\n", "P54 Arena screen marked")
-    # P_DAILY: the Settings screen's SUPPORT button (no support site offline) loads or removes the daily missions add-on
-    after("SettingsScreenPresentation.cs", "\t\tRegisterHandlers();\n",
-          "\t\tTftfDailyAddonUi.Attach((_supportButton != null && _supportButton.Instance != null) ? _supportButton.Instance.gameObject : null);\n",
-          "P_DAILY Settings add-on button")
-    method_start("SettingsScreenPresentation.cs", "public void OnClickSupport(GameObject source)",
-                 guard("TftfDailyAddonUi.Open()"), "P_DAILY Settings add-on popup")
     # P_FPS2: a 30 / 60 / 120 FPS button in the fight's pause menu, a copy of its QUIT button (TftfMain/TftfFrameRateUi)
     method_start("PauseMenuPopup.cs", "protected override void WindowEnter(bool isFirstEntry)",
                  "\t\tTftfFrameRateUi.Attach(base.gameObject);\n", "P_FPS2 pause menu frame-rate button")

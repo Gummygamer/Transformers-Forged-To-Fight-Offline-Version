@@ -10,7 +10,7 @@ public class TftfBootstrap : MonoBehaviour
     [System.Runtime.InteropServices.DllImport("__Internal")] static extern void TftfIosFinishInstall();
 #endif
 
-    public static bool RestartApp()
+    static bool RestartApp()
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
         try
