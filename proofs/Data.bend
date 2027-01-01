@@ -164,6 +164,31 @@ def roster() -> List<&2, String>:
     "sharkticon_gs_warrior"
   ]
 
+# class_ring, the class of every roster bot, and the class and combat numbers in hundredths.
+def class_ring() -> List<&2, String>:
+  ["scou", "tech", "demo", "tact", "braw", "warr"]
+
+def roster_classes() -> List<&2, String>:
+  ["tact", "tact", "tact", "tact", "tech", "tact", "scou", "scou", "demo", "tact", "warr", "braw", "warr", "warr", "demo", "braw", "scou", "tech", "tech", "braw", "braw", "scou", "tech", "tech", "tact", "scou", "braw", "tact", "tech", "scou", "scou", "warr", "warr", "tact", "warr", "demo", "braw", "scou", "demo", "tact", "demo", "demo", "braw", "warr", "tact", "demo", "warr", "tech", "tech", "scou", "tact", "tech", "braw", "braw", "demo", "scou", "braw", "demo", "scou", "tact", "tech", "warr"]
+
+def class_bonus() -> Nat:
+  25n
+
+def class_penalty() -> Nat:
+  20n
+
+def block_proficiency() -> Nat:
+  75n
+
+def class_power() -> Nat:
+  100n
+
+def crit_damage() -> Nat:
+  50n
+
+def crit_rate() -> Nat:
+  555n
+
 # Server/data/campaign_batches.json and campaign.json: the batches, the active one and the probe bot.
 def batches() -> List<&2, C.Batch>:
   [

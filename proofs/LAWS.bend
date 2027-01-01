@@ -9,6 +9,9 @@ import ./Stats.bend as S
 import ./Campaign.bend as C
 import ./Gacha.bend as GC
 import ./Health.bend as H
+import ./Combat.bend as CB
+import ./Names.bend as N
+import ./Upgrades.bend as U
 
 # ---- Raids (Server/raid.lbl) ----
 
@@ -431,3 +434,173 @@ law arena_custom_pool:
   for +h: String
   for +t: List<&2, String>
   {AR.resolve(True{}, Con{h, t}) == Con{h, t} : List<&2, String>}
+
+# ---- The class wheel and combat numbers (Server/gamedata.lbl class_ring, build_hero_classes,
+# fighter_combat_pairs) ----
+
+# The server's wheel says what the game's own loading tips say about who beats whom.
+law class_wheel_matches_tips:
+  {CB.wheel(D.class_ring()) == CB.tips() : List<&2, CB.Edge>}
+
+# Every class beats exactly one class and loses to exactly one.
+law class_each_beats_one:
+  {CB.winners(CB.wheel(D.class_ring())) == D.class_ring() : List<&2, String>}
+
+law class_each_loses_to_one:
+  {Bool.and(A.distinct(CB.losers(CB.wheel(D.class_ring()))), A.all_in(CB.losers(CB.wheel(D.class_ring())), D.class_ring())) == True{} : Bool}
+
+law class_named_once:
+  {A.distinct(D.class_ring()) == True{} : Bool}
+
+# No two classes beat each other.
+law class_advantage_is_one_way:
+  {CB.one_way(CB.wheel(D.class_ring()), CB.wheel(D.class_ring())) == True{} : Bool}
+
+# Every bot of the roster has a class of the wheel.
+law class_every_bot_on_wheel:
+  {A.all_in(D.class_ring(), D.roster_classes()) == True{} : Bool}
+
+# Whatever the attack, a class advantage adds damage and a disadvantage takes some away,
+# but never all of it.
+law class_advantage_hits_harder:
+  for +attack: Nat
+  {Nat.is_lt(CB.damage(1n+attack, CB.Even{}, D.class_bonus(), D.class_penalty()), CB.damage(1n+attack, CB.Strong{}, D.class_bonus(), D.class_penalty())) == True{} : Bool}
+
+law class_disadvantage_hits_softer:
+  for +attack: Nat
+  {Nat.is_lt(CB.damage(1n+attack, CB.Weak{}, D.class_bonus(), D.class_penalty()), CB.damage(1n+attack, CB.Even{}, D.class_bonus(), D.class_penalty())) == True{} : Bool}
+
+law class_disadvantage_still_hurts:
+  for +attack: Nat
+  {Nat.is_ge(CB.damage(1n+attack, CB.Weak{}, D.class_bonus(), D.class_penalty()), 1n) == True{} : Bool}
+
+# A zero in one of these switches the feature off in the client without an error, as it did
+# up to launcher 1.3: each is above zero. A block stops at most the whole hit, the class bonus
+# counts in full, and a critical hit is a chance: the client divides the rating by 111.
+law combat_block_works:
+  {CB.within(1n, D.block_proficiency(), 100n) == True{} : Bool}
+
+law combat_class_bonus_counts_in_full:
+  {D.class_power() == 100n : Nat}
+
+law combat_crit_is_a_chance:
+  {CB.within(1n, D.crit_rate(), 11100n) == True{} : Bool}
+
+law combat_crit_adds_damage:
+  {Nat.is_ge(D.crit_damage(), 1n) == True{} : Bool}
+
+# ---- Name limits (Server/fakeserver.lbl clean_nickname; social.lbl letter_count, valid_fields) ----
+
+# The limits count letters: rewriting a name in a script whose letters take more bytes never
+# changes whether it is accepted.
+law names_nick_any_script:
+  for +extra: Nat
+  for +xs: List<&2, N.Letter>
+  {N.nick_ok(N.widen(extra, xs)) == N.nick_ok(xs) : Bool}
+
+law names_alliance_any_script:
+  for +extra: Nat
+  for +creating: Bool
+  for +name: List<&2, N.Letter>
+  for +tag: List<&2, N.Letter>
+  {N.alliance_ok(creating, N.Given{N.widen(extra, name)}, N.Given{N.widen(extra, tag)}) == N.alliance_ok(creating, N.Given{name}, N.Given{tag}) : Bool}
+
+# A nickname of 3 to 16 letters without a separator is kept as it is.
+law names_good_nick_is_kept:
+  for +xs: List<&2, N.Letter>
+  for +plain: {N.has_separator(xs) == False{} : Bool}
+  for +fits: {N.within(3n, N.letters(xs), 16n) == True{} : Bool}
+  {N.clean(xs) == xs : List<&2, N.Letter>}
+
+# A stored nickname never holds a separator, so it cannot break the files that keep it,
+# and never has more than 16 letters.
+law names_stored_nick_is_safe:
+  for +xs: List<&2, N.Letter>
+  {N.has_separator(N.clean(xs)) == False{} : Bool}
+
+law names_stored_nick_is_short:
+  for +xs: List<&2, N.Letter>
+  {Nat.is_le(N.letters(N.clean(xs)), 16n) == True{} : Bool}
+
+# A new alliance needs a name and a tag; an edit may leave both as they are.
+law names_new_alliance_needs_name:
+  for tag: N.Field
+  {N.alliance_ok(True{}, N.Absent{}, tag) == False{} : Bool}
+
+law names_new_alliance_needs_tag:
+  for +name: N.Field
+  {N.alliance_ok(True{}, name, N.Absent{}) == False{} : Bool}
+
+law names_edit_may_keep_both:
+  {N.alliance_ok(False{}, N.Absent{}, N.Absent{}) == True{} : Bool}
+
+# ---- Bot upgrades (Server/upgrades.lbl levelled, upgrade_hero, evolve_hero, change_counts) ----
+
+# Experience never lowers a level and never lifts it past the cap. room: levels left below the cap.
+law upgrades_level_never_drops:
+  for +room: Nat
+  for +l: Nat
+  for +x: Nat
+  {Nat.is_le(l, U.level(U.levelled(room, l, x))) == True{} : Bool}
+
+law upgrades_level_within_cap:
+  for +room: Nat
+  for +l: Nat
+  for +x: Nat
+  {Nat.is_le(U.level(U.levelled(room, l, x)), Nat.add(l, room)) == True{} : Bool}
+
+# All experience is accounted for: kept, spent on levels, or thrown away at the cap.
+law upgrades_xp_accounted:
+  for +room: Nat
+  for +l: Nat
+  for +x: Nat
+  {U.total(U.levelled(room, l, x)) == x : Nat}
+
+# Experience is only ever thrown away at the cap.
+law upgrades_xp_lost_only_at_cap:
+  for +room: Nat
+  for +l: Nat
+  for +x: Nat
+  {Bool.or(Nat.is_eq(U.level(U.levelled(room, l, x)), Nat.add(l, room)), Nat.is_eq(U.lost(U.levelled(room, l, x)), 0n)) == True{} : Bool}
+
+# A bot takes every level it can pay for: below the cap, what is left does not buy the next one.
+law upgrades_every_level_taken:
+  for +room: Nat
+  for +l: Nat
+  for +x: Nat
+  {Bool.or(Nat.is_eq(U.level(U.levelled(room, l, x)), Nat.add(l, room)), Bool.not(U.ready(U.level(U.levelled(room, l, x)), U.xp(U.levelled(room, l, x))))) == True{} : Bool}
+
+# After any history of Ore-13 and rank ups, paid or not, a bot is at a rank from 1 to 5 and
+# a level from 1 to the cap of that rank.
+law upgrades_bot_always_valid:
+  for +es: List<&2, U.BotEvent>
+  {U.bot_ok(U.bot_run(es, U.fresh())) == True{} : Bool}
+
+# A rank up without the Sparks changes nothing, nor does one at the highest rank.
+law upgrades_rank_up_needs_sparks:
+  for +b: U.Bot
+  {U.rank_up(False{}, b) == b : U.Bot}
+
+law upgrades_rank_up_stops_at_top:
+  for paid: Bool
+  for +l: Nat
+  for +x: Nat
+  {U.rank_up(paid, U.B{5n, l, x}) == U.B{5n, l, x} : U.Bot}
+
+# Spending more items than are held is refused and changes nothing.
+law upgrades_spend_needs_items:
+  for +more: Nat
+  for +b: U.Bag
+  {U.spend(1n+Nat.add(U.stock(b), more), b) == b : U.Bag}
+
+# No item is made or lost: after any wins and uses, the items held and spent are exactly
+# the items given. from is the starting stash.
+law upgrades_items_ledger:
+  for +from: Nat
+  for +es: List<&2, U.BagEvent>
+  {U.balanced(U.bag_run(es, U.I{from, from, 0n})) == True{} : Bool}
+
+# A bot at the cap of the next rank is never weaker than one at the cap of this rank.
+law upgrades_next_cap_never_weaker:
+  for +r: Nat
+  {Nat.is_le(S.factor(r, U.cap(r)), S.factor(1n+r, U.cap(1n+r))) == True{} : Bool}

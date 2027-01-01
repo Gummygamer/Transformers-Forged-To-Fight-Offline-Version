@@ -109,10 +109,44 @@ function test_team_data_uses_saved_progress(): integer
   check("active team carries the saved level", num(hero, "level") == 5 and jsonout.type_name(jsonout.obj_get(done, "error")) == "null")
 end
 
+function level_price(first: integer, last: integer): integer
+  intent: the experience the levels between two levels cost
+  mutable price: integer = 0
+  for level in range(first, last) do
+    set price = price + gamedata.hero_xp_to_next(level)
+  end
+  price
+end
+
+function climb_is_sound(rank: integer, level: integer, xp: integer): boolean
+  intent: check one gain against the upgrades laws of proofs/LAWS.bend, levels in range, every affordable level taken, no experience lost below the cap
+  let cap: integer = gamedata.hero_max_level(rank)
+  let after: a list of integer = upgrades.levelled(rank, level, xp)
+  let new_level: integer = unwrap_or(get(after, 0), 0)
+  let left: integer = unwrap_or(get(after, 1), -1)
+  let spent: integer = level_price(level, new_level)
+  let in_range: boolean = new_level >= level and new_level <= cap and left >= 0
+  let settled: boolean = new_level == cap and left == 0 and spent <= xp or new_level < cap and left < gamedata.hero_xp_to_next(new_level) and left + spent == xp
+  in_range and settled
+end
+
+function test_server_matches_upgrade_laws(): integer
+  intent: the real level up loop obeys the laws proven for its model at every rank
+  mutable sound: boolean = true
+  for rank in range(1, gamedata.hero_max_rank() + 1) do
+    for level in range(1, gamedata.hero_max_level(rank) + 1) do
+      for xp in [0, 99, 100, 101, 2500, 44999, 45000, 200000] do
+        if not climb_is_sound(rank, level, xp) then set sound = false end
+      end
+    end
+  end
+  check("level ups obey the upgrade laws", sound)
+end
+
 function main(): nothing
   intent: run bot improvement tests
-  let failures: integer = test_login_items() + test_login_ranks() + test_curve_and_user_data() + test_level_up() + test_rank_up() + test_refusals_and_drops() + test_owned_final_boss_grows() + test_team_data_uses_saved_progress()
-  print(to_text(19 - failures) ++ " passed, " ++ to_text(failures) ++ " failed")
+  let failures: integer = test_login_items() + test_login_ranks() + test_curve_and_user_data() + test_level_up() + test_rank_up() + test_refusals_and_drops() + test_owned_final_boss_grows() + test_team_data_uses_saved_progress() + test_server_matches_upgrade_laws()
+  print(to_text(20 - failures) ++ " passed, " ++ to_text(failures) ++ " failed")
   if failures > 0 then exit_process(1) end
 end
 main()

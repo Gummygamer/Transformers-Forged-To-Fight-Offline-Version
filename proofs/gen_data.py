@@ -89,11 +89,53 @@ for rule in ('let per: decimal = if item == "repair_kit" then 0.3 else 0.2 end',
              'if name == "repair_kit" and saved >= 999 then'):
     if rule not in fake:
         sys.exit("gen_data: a health or repair item rule changed in Server/fakeserver.lbl (" + rule + "); update proofs/Health.bend")
+# Upgrades.bend writes the rank, level and experience rules, and Names.bend the name limits; a change here must change them too.
+up = (root / "Server/upgrades.lbl").read_text()
+social = (root / "Server/social.lbl").read_text()
+for name, text, rules in (
+    ("Upgrades", fn_body("hero_max_rank"), ["\n  5"]),
+    ("Upgrades", fn_body("hero_max_level"), ["10 * max(1, rank)"]),
+    ("Upgrades", fn_body("hero_xp_to_next"), ["100 * max(1, level)"]),
+    ("Upgrades", up, ["while new_level < cap and new_xp >= gamedata.hero_xp_to_next(new_level) do", "[new_level, if new_level >= cap then 0 else new_xp end]",
+                      "or not owns_all(evos) or level >= gamedata.hero_max_level(rank) then return refusal()",
+                      "or not at_cap or rank >= gamedata.hero_max_rank() or not owns_all(recipe) then return refusal()",
+                      "save_hero_progress(bid, rank + 1, 1, 0)", "evo_count(id) < count_in(ids, id) then set enough = false"]),
+    ("Names", fake, ["let len: integer = social.letter_count(trimmed)\n  if len < 3 or len > 16 then",
+                     r"""else if contains_text(trimmed, " ") or contains_text(trimmed, "|") or contains_text(trimmed, ",") or contains_text(trimmed, "\n") or contains_text(trimmed, "\r") or contains_text(trimmed, "\t") or contains_text(trimmed, "\"") or contains_text(trimmed, "\\") then"""]),
+    ("Names", social, ['length(split(value, "")) - 2', 'letter_count(trim(field_text(req, "name")))', 'letter_count(trim(field_text(req, "tag")))',
+                       'not creating and not jsonout.obj_has(req, "name") or name >= 1 and name <= 24',
+                       'not creating and not jsonout.obj_has(req, "tag") or tag >= 2 and tag <= 5'])):
+    for rule in rules:
+        if rule not in text:
+            sys.exit(f"gen_data: a rule changed in the server ({rule.strip()}); update proofs/{name}.bend")
+
 roster = re.findall(r'RosterEntry \{ bid: "([^"]+)"', "".join(fn_body(f) for f in ("roster_part_1_a", "roster_part_1_b", "roster_part_2_a", "roster_part_2_b", "roster_part_3")))
 if not roster:
     sys.exit("gen_data: no roster entries parsed")
 out += ["# The bots of the roster (roster_part_* in Server/gamedata.lbl).", "def roster() -> List<&2, String>:", "  [",
         ",\n".join(f"    {s(b)}" for b in roster), "  ]", ""]
+# The class wheel and the combat numbers every fighter record carries, in hundredths.
+def hundredths(x):
+    return f"{round(float(x) * 100)}n"
+
+def decimal(name, pattern):
+    m = re.search(pattern, fn_body(name))
+    if not m:
+        sys.exit("gen_data: " + name + " changed shape in Server/gamedata.lbl; update proofs/Combat.bend")
+    return m.group(1)
+
+combat = dict(re.findall(r'pair_dec\("(\w+)", ([0-9.]+)\)', fn_body("fighter_combat_pairs")))
+if sorted(combat) != ["block_proficiency", "class_power", "crit_damage", "crit_rate"]:
+    sys.exit("gen_data: fighter_combat_pairs changed; update proofs/Combat.bend")
+ring = re.findall(r'"([^"]+)"', fn_body("class_ring").strip().splitlines()[-1])
+klasses = re.findall(r'klass: "([^"]+)"', "".join(fn_body(f) for f in ("roster_part_1_a", "roster_part_1_b", "roster_part_2_a", "roster_part_2_b", "roster_part_3")))
+if len(klasses) != len(roster):
+    sys.exit("gen_data: a roster bot has no class")
+out += ["# class_ring, the class of every roster bot, and the class and combat numbers in hundredths.",
+        "def class_ring() -> List<&2, String>:", "  " + strs(ring), "",
+        "def roster_classes() -> List<&2, String>:", "  " + strs(klasses), ""]
+for name, value in (("class_bonus", decimal("class_attack_bonus", r"(?m)^  ([0-9.]+)$")), ("class_penalty", decimal("class_attack_penalty", r"(?m)^  0\.0 - ([0-9.]+)$")), *sorted(combat.items())):
+    out += [f"def {name}() -> Nat:", f"  {hundredths(value)}", ""]
 # The verification campaign (Server/data/campaign.json, campaign_batches.json) and the verified effect classes.
 AXIS = {"effect": "C.OnEffect{}", "trigger": "C.OnTrigger{}"}
 

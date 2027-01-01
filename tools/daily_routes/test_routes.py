@@ -1,4 +1,4 @@
-"""Run with .NET 8. Compare a year of generated routes with the recorded output of the original Java sampler."""
+"""Run with .NET 8 or newer. Compare a year of generated routes with the recorded output of the original Java sampler."""
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,7 +14,7 @@ def test_routes():
         root = Path(tmp)
         (root / "scores").write_bytes((SHELL / "daily/laya-scores-v1.bin").read_bytes())
         (root / "Test.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType>
+<PropertyGroup><TargetFramework>net8.0</TargetFramework><RollForward>Major</RollForward><OutputType>Exe</OutputType>
 <DefineConstants>UNITY_ANDROID</DefineConstants></PropertyGroup></Project>""")
         (root / SOURCE.name).write_bytes(SOURCE.read_bytes())
         (root / "Program.cs").write_text("""

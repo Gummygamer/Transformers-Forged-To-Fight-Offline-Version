@@ -10,6 +10,9 @@ import ./Stats.bend as S
 import ./Campaign.bend as C
 import ./Gacha.bend as GC
 import ./Health.bend as H
+import ./Combat.bend as CB
+import ./Names.bend as N
+import ./Upgrades.bend as U
 
 def L.raid_only_forward(r):
   {==}
@@ -2110,3 +2113,610 @@ def L.arena_default_pool():
 
 def L.arena_custom_pool(h, t):
   {==}
+
+# ---- The class wheel and combat numbers ----
+
+def L.class_wheel_matches_tips():
+  {==}
+
+def L.class_each_beats_one():
+  {==}
+
+def L.class_each_loses_to_one():
+  {==}
+
+def L.class_named_once():
+  {==}
+
+def L.class_advantage_is_one_way():
+  {==}
+
+def L.class_every_bot_on_wheel():
+  {==}
+
+# One more point of attack keeps a strict gap between two shares x < y.
+law mul_strict:
+  for +a: Nat
+  for +x: Nat
+  for +y: Nat
+  for +h: {Nat.is_le(1n+x, y) == True{} : Bool}
+  {Nat.is_le(1n+Nat.mul(1n+a, x), Nat.mul(1n+a, y)) == True{} : Bool}
+
+def mul_strict(a, x, y, h):
+  le_trans(Nat.add(1n+x, Nat.mul(a, x)), Nat.add(y, Nat.mul(a, x)), Nat.add(y, Nat.mul(a, y)), add_mono_l(1n+x, y, Nat.mul(a, x), h), add_mono_r(y, Nat.mul(a, x), Nat.mul(a, y), mul_mono_r(a, x, y, le_trans(x, 1n+x, y, le_succ_f(x), h))))
+
+law lt_of_le:
+  for +x: Nat
+  for +y: Nat
+  for +h: {Nat.is_le(1n+x, y) == True{} : Bool}
+  {Nat.is_lt(x, y) == True{} : Bool}
+
+def lt_of_le(x, y, h):
+  match x y:
+    case 0n 0n:
+      ex_falso({Nat.is_lt(0n, 0n) == True{} : Bool}, ft_absurd(h))
+    case 0n 1n+q:
+      {==}
+    case 1n+p 0n:
+      ex_falso({Nat.is_lt(1n+p, 0n) == True{} : Bool}, ft_absurd(h))
+    case 1n+p 1n+q:
+      lt_of_le(p, q, h)
+
+def L.class_advantage_hits_harder(attack):
+  lt_of_le(Nat.mul(1n+attack, 100n), Nat.mul(1n+attack, 125n), mul_strict(attack, 100n, 125n, {==}))
+
+def L.class_disadvantage_hits_softer(attack):
+  lt_of_le(Nat.mul(1n+attack, 80n), Nat.mul(1n+attack, 100n), mul_strict(attack, 80n, 100n, {==}))
+
+def L.class_disadvantage_still_hurts(attack):
+  le_zero(Nat.add(79n, Nat.mul(attack, 80n)))
+
+def L.combat_block_works():
+  {==}
+
+def L.combat_class_bonus_counts_in_full():
+  {==}
+
+def L.combat_crit_is_a_chance():
+  {==}
+
+def L.combat_crit_adds_damage():
+  {==}
+
+# ---- Name limits ----
+
+law widen_letters:
+  for +extra: Nat
+  for +xs: List<&2, N.Letter>
+  {N.letters(xs) == N.letters(N.widen(extra, xs)) : Nat}
+
+def widen_letters(extra, xs):
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{N.L{+c, +w}, +rest}:
+      %widen_letters(extra, rest) : {1n+N.letters(rest) == 1n+_ : Nat}
+      {==}
+
+law widen_separators:
+  for +extra: Nat
+  for +xs: List<&2, N.Letter>
+  {N.has_separator(xs) == N.has_separator(N.widen(extra, xs)) : Bool}
+
+def widen_separators(extra, xs):
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{N.L{+c, +w}, +rest}:
+      %widen_separators(extra, rest) : {Bool.or(N.one_of(c, N.separators()), N.has_separator(rest)) == Bool.or(N.one_of(c, N.separators()), _) : Bool}
+      {==}
+
+def L.names_nick_any_script(extra, xs):
+  %widen_letters(extra, xs) : {Bool.and(Bool.not(N.has_separator(N.widen(extra, xs))), N.within(3n, _, 16n)) == N.nick_ok(xs) : Bool}
+  %widen_separators(extra, xs) : {Bool.and(Bool.not(_), N.within(3n, N.letters(xs), 16n)) == N.nick_ok(xs) : Bool}
+  {==}
+
+law field_any_script:
+  for +extra: Nat
+  for +creating: Bool
+  for +xs: List<&2, N.Letter>
+  for +low: Nat
+  for +high: Nat
+  {N.field_ok(creating, N.Given{xs}, low, high) == N.field_ok(creating, N.Given{N.widen(extra, xs)}, low, high) : Bool}
+
+def field_any_script(extra, creating, xs, low, high):
+  match creating:
+    case False{}:
+      %widen_letters(extra, xs) : {N.within(low, N.letters(xs), high) == N.within(low, _, high) : Bool}
+      {==}
+    case True{}:
+      %widen_letters(extra, xs) : {N.within(low, N.letters(xs), high) == N.within(low, _, high) : Bool}
+      {==}
+
+def L.names_alliance_any_script(extra, creating, name, tag):
+  %field_any_script(extra, creating, name, 1n, 24n) : {Bool.and(_, N.field_ok(creating, N.Given{N.widen(extra, tag)}, 2n, 5n)) == N.alliance_ok(creating, N.Given{name}, N.Given{tag}) : Bool}
+  %field_any_script(extra, creating, tag, 2n, 5n) : {Bool.and(N.field_ok(creating, N.Given{name}, 1n, 24n), _) == N.alliance_ok(creating, N.Given{name}, N.Given{tag}) : Bool}
+  {==}
+
+def L.names_good_nick_is_kept(xs, plain, fits):
+  %Equal.sym(Bool, N.has_separator(xs), False{}, plain) : {N.keep_if(Bool.and(Bool.not(_), N.within(3n, N.letters(xs), 16n)), xs) == xs : List<&2, N.Letter>}
+  %Equal.sym(Bool, N.within(3n, N.letters(xs), 16n), True{}, fits) : {N.keep_if(_, xs) == xs : List<&2, N.Letter>}
+  {==}
+
+law not_true:
+  for +b: Bool
+  for +h: {Bool.not(b) == True{} : Bool}
+  {b == False{} : Bool}
+
+def not_true(b, h):
+  match b:
+    case False{}:
+      {==}
+    case True{}:
+      ex_falso({True{} == False{} : Bool}, ft_absurd(h))
+
+law kept_safe:
+  for +ok: Bool
+  for +xs: List<&2, N.Letter>
+  for +e: {ok == N.nick_ok(xs) : Bool}
+  {N.has_separator(N.keep_if(ok, xs)) == False{} : Bool}
+
+def kept_safe(ok, xs, e):
+  match ok:
+    case False{}:
+      {==}
+    case True{}:
+      not_true(N.has_separator(xs), and_left(Bool.not(N.has_separator(xs)), N.within(3n, N.letters(xs), 16n), Equal.sym(Bool, True{}, N.nick_ok(xs), e)))
+
+def L.names_stored_nick_is_safe(xs):
+  kept_safe(N.nick_ok(xs), xs, {==})
+
+law kept_short:
+  for +ok: Bool
+  for +xs: List<&2, N.Letter>
+  for +e: {ok == N.nick_ok(xs) : Bool}
+  {Nat.is_le(N.letters(N.keep_if(ok, xs)), 16n) == True{} : Bool}
+
+def kept_short(ok, xs, e):
+  match ok:
+    case False{}:
+      {==}
+    case True{}:
+      and_right(Nat.is_le(3n, N.letters(xs)), Nat.is_le(N.letters(xs), 16n), and_right(Bool.not(N.has_separator(xs)), N.within(3n, N.letters(xs), 16n), Equal.sym(Bool, True{}, N.nick_ok(xs), e)))
+
+def L.names_stored_nick_is_short(xs):
+  kept_short(N.nick_ok(xs), xs, {==})
+
+def L.names_new_alliance_needs_name(tag):
+  {==}
+
+def L.names_new_alliance_needs_tag(name):
+  Equal.sym(Bool, False{}, N.alliance_ok(True{}, name, N.Absent{}), and_false_r(N.field_ok(True{}, name, 1n, 24n)))
+
+def L.names_edit_may_keep_both():
+  {==}
+
+# ---- Bot upgrades ----
+
+law add_zero_r:
+  for +a: Nat
+  {Nat.add(a, 0n) == a : Nat}
+
+def add_zero_r(a):
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      %Equal.sym(Nat, Nat.add(p, 0n), p, add_zero_r(p)) : {1n+_ == 1n+p : Nat}
+      {==}
+
+law climb_rises:
+  for +room: Nat
+  for +go: Bool
+  for +l: Nat
+  for +x: Nat
+  for +used: Nat
+  {Nat.is_le(l, U.level(U.climb(room, go, l, x, used))) == True{} : Bool}
+
+def climb_rises(room, go, l, x, used):
+  match room go:
+    case 0n _:
+      le_refl_f(l)
+    case 1n+k False{}:
+      le_refl_f(l)
+    case 1n+k True{}:
+      le_trans(l, 1n+l, U.level(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))), le_succ_f(l), climb_rises(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used)))
+
+def L.upgrades_level_never_drops(room, l, x):
+  climb_rises(room, U.ready(l, x), l, x, 0n)
+
+law le_add_back:
+  for +a: Nat
+  for +x: Nat
+  {Nat.is_le(a, Nat.add(a, x)) == True{} : Bool}
+
+def le_add_back(a, x):
+  match a:
+    case 0n:
+      le_zero(x)
+    case 1n+p:
+      le_add_back(p, x)
+
+law climb_capped:
+  for +room: Nat
+  for +go: Bool
+  for +l: Nat
+  for +x: Nat
+  for +used: Nat
+  {Nat.is_le(U.level(U.climb(room, go, l, x, used)), Nat.add(l, room)) == True{} : Bool}
+
+def climb_capped(room, go, l, x, used):
+  match room go:
+    case 0n _:
+      le_add_back(l, 0n)
+    case 1n+k False{}:
+      le_add_back(l, 1n+k)
+    case 1n+k True{}:
+      %Equal.sym(Nat, Nat.add(l, 1n+k), 1n+Nat.add(l, k), add_succ_r(l, k)) : {Nat.is_le(U.level(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))), _) == True{} : Bool}
+      climb_capped(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))
+
+def L.upgrades_level_within_cap(room, l, x):
+  climb_capped(room, U.ready(l, x), l, x, 0n)
+
+law climb_total:
+  for +room: Nat
+  for +go: Bool
+  for +l: Nat
+  for +x: Nat
+  for +used: Nat
+  for +e: {go == U.ready(l, x) : Bool}
+  {U.total(U.climb(room, go, l, x, used)) == Nat.add(x, used) : Nat}
+
+def climb_total(room, go, l, x, used, e):
+  match room go:
+    case 0n _:
+      {==}
+    case 1n+k False{}:
+      %Equal.sym(Nat, Nat.add(x, 0n), x, add_zero_r(x)) : {Nat.add(_, used) == Nat.add(x, used) : Nat}
+      {==}
+    case 1n+k True{}:
+      Equal.trans(Nat, U.total(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))), Nat.add(Nat.sub(x, U.need(l)), Nat.add(U.need(l), used)), Nat.add(x, used), climb_total(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used), {==}), Equal.sym(Nat, Nat.add(x, used), Nat.add(Nat.sub(x, U.need(l)), Nat.add(U.need(l), used)), sub_moves(U.need(l), x, used, Equal.sym(Bool, True{}, U.ready(l, x), e))))
+
+def L.upgrades_xp_accounted(room, l, x):
+  Equal.trans(Nat, U.total(U.levelled(room, l, x)), Nat.add(x, 0n), x, climb_total(room, U.ready(l, x), l, x, 0n, {==}), add_zero_r(x))
+
+law eq_add_zero:
+  for +a: Nat
+  {Nat.is_eq(a, Nat.add(a, 0n)) == True{} : Bool}
+
+def eq_add_zero(a):
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      eq_add_zero(p)
+
+law climb_lost:
+  for +room: Nat
+  for +go: Bool
+  for +l: Nat
+  for +x: Nat
+  for +used: Nat
+  {Bool.or(Nat.is_eq(U.level(U.climb(room, go, l, x, used)), Nat.add(l, room)), Nat.is_eq(U.lost(U.climb(room, go, l, x, used)), 0n)) == True{} : Bool}
+
+def climb_lost(room, go, l, x, used):
+  match room go:
+    case 0n _:
+      or_intro_l(Nat.is_eq(l, Nat.add(l, 0n)), Nat.is_eq(x, 0n), eq_add_zero(l))
+    case 1n+k False{}:
+      or_true_r(Nat.is_eq(l, Nat.add(l, 1n+k)))
+    case 1n+k True{}:
+      %Equal.sym(Nat, Nat.add(l, 1n+k), 1n+Nat.add(l, k), add_succ_r(l, k)) : {Bool.or(Nat.is_eq(U.level(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))), _), Nat.is_eq(U.lost(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))), 0n)) == True{} : Bool}
+      climb_lost(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))
+
+def L.upgrades_xp_lost_only_at_cap(room, l, x):
+  climb_lost(room, U.ready(l, x), l, x, 0n)
+
+law climb_settles:
+  for +room: Nat
+  for +go: Bool
+  for +l: Nat
+  for +x: Nat
+  for +used: Nat
+  for +e: {go == U.ready(l, x) : Bool}
+  {Bool.or(Nat.is_eq(U.level(U.climb(room, go, l, x, used)), Nat.add(l, room)), Bool.not(U.ready(U.level(U.climb(room, go, l, x, used)), U.xp(U.climb(room, go, l, x, used))))) == True{} : Bool}
+
+def climb_settles(room, go, l, x, used, e):
+  match room go:
+    case 0n _:
+      or_intro_l(Nat.is_eq(l, Nat.add(l, 0n)), Bool.not(U.ready(l, 0n)), eq_add_zero(l))
+    case 1n+k False{}:
+      %e : {Bool.or(Nat.is_eq(l, Nat.add(l, 1n+k)), Bool.not(_)) == True{} : Bool}
+      or_true_r(Nat.is_eq(l, Nat.add(l, 1n+k)))
+    case 1n+k True{}:
+      %Equal.sym(Nat, Nat.add(l, 1n+k), 1n+Nat.add(l, k), add_succ_r(l, k)) : {Bool.or(Nat.is_eq(U.level(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))), _), Bool.not(U.ready(U.level(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used))), U.xp(U.climb(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used)))))) == True{} : Bool}
+      climb_settles(k, U.ready(1n+l, Nat.sub(x, U.need(l))), 1n+l, Nat.sub(x, U.need(l)), Nat.add(U.need(l), used), {==})
+
+def L.upgrades_every_level_taken(room, l, x):
+  climb_settles(room, U.ready(l, x), l, x, 0n, {==})
+
+law add_sub:
+  for +l: Nat
+  for +c: Nat
+  for +h: {Nat.is_lt(l, c) == True{} : Bool}
+  {Nat.add(l, Nat.sub(c, l)) == c : Nat}
+
+def add_sub(l, c, h):
+  match l c:
+    case 0n 0n:
+      {==}
+    case 0n 1n+q:
+      {==}
+    case 1n+p 0n:
+      ex_falso({1n+Nat.add(p, Nat.sub(0n, 1n+p)) == 0n : Nat}, ft_absurd(h))
+    case 1n+p 1n+q:
+      %Equal.sym(Nat, Nat.add(p, Nat.sub(q, p)), q, add_sub(p, q, h)) : {1n+_ == 1n+q : Nat}
+      {==}
+
+law max_zero_mono:
+  for +p: Nat
+  for +q: Nat
+  for +h: {Nat.is_le(p, q) == True{} : Bool}
+  {Nat.is_le(Nat.max(0n, p), Nat.max(0n, q)) == True{} : Bool}
+
+def max_zero_mono(p, q, h):
+  match p q:
+    case 0n _:
+      le_zero(Nat.max(0n, q))
+    case 1n+m 0n:
+      ex_falso({Nat.is_le(1n+m, 0n) == True{} : Bool}, ft_absurd(h))
+    case 1n+m 1n+n:
+      h
+
+law max_one_mono:
+  for +a: Nat
+  for +b: Nat
+  for +h: {Nat.is_le(a, b) == True{} : Bool}
+  {Nat.is_le(Nat.max(1n, a), Nat.max(1n, b)) == True{} : Bool}
+
+def max_one_mono(a, b, h):
+  match a b:
+    case 0n 0n:
+      {==}
+    case 0n 1n+q:
+      le_zero(Nat.max(0n, q))
+    case 1n+p 0n:
+      ex_falso({Nat.is_le(Nat.max(1n, 1n+p), 1n) == True{} : Bool}, ft_absurd(h))
+    case 1n+p 1n+q:
+      max_zero_mono(p, q, h)
+
+law cap_mono:
+  for +a: Nat
+  for +b: Nat
+  for +h: {Nat.is_le(a, b) == True{} : Bool}
+  {Nat.is_le(U.cap(a), U.cap(b)) == True{} : Bool}
+
+def cap_mono(a, b, h):
+  mul_mono_r(10n, Nat.max(1n, a), Nat.max(1n, b), max_one_mono(a, b, h))
+
+law feed_high:
+  for +r: Nat
+  for +l: Nat
+  for +x: Nat
+  for +h: {Nat.is_lt(l, U.cap(r)) == True{} : Bool}
+  {Nat.is_le(U.level(U.levelled(Nat.sub(U.cap(r), l), l, x)), U.cap(r)) == True{} : Bool}
+
+def feed_high(r, l, x, h):
+  %add_sub(l, U.cap(r), h) : {Nat.is_le(U.level(U.levelled(Nat.sub(U.cap(r), l), l, x)), _) == True{} : Bool}
+  L.upgrades_level_within_cap(Nat.sub(U.cap(r), l), l, x)
+
+# A valid rank with a level range is a valid bot.
+law grown_ok:
+  for +r: Nat
+  for +g: U.Grown
+  for +hr: {Bool.and(Nat.is_le(1n, r), Nat.is_le(r, U.max_rank())) == True{} : Bool}
+  for +low: {Nat.is_le(1n, U.level(g)) == True{} : Bool}
+  for +high: {Nat.is_le(U.level(g), U.cap(r)) == True{} : Bool}
+  {U.bot_ok(U.grown_bot(r, g)) == True{} : Bool}
+
+def grown_ok(r, g, hr, low, high):
+  match g:
+    case U.G{+l, +x, +used, +lost}:
+      and_both(Bool.and(Nat.is_le(1n, r), Nat.is_le(r, U.max_rank())), Bool.and(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r))), hr, and_both(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r)), low, high))
+
+law feed_ok:
+  for +ok: Bool
+  for +gain: Nat
+  for +r: Nat
+  for +l: Nat
+  for +x: Nat
+  for +e: {ok == Nat.is_lt(l, U.cap(r)) : Bool}
+  for +h: {U.bot_ok(U.B{r, l, x}) == True{} : Bool}
+  {U.bot_ok(U.feed_if(ok, gain, U.B{r, l, x})) == True{} : Bool}
+
+def feed_ok(ok, gain, r, l, x, e, h):
+  match ok:
+    case False{}:
+      h
+    case True{}:
+      grown_ok(r, U.levelled(Nat.sub(U.cap(r), l), l, Nat.add(x, gain)), and_left(Bool.and(Nat.is_le(1n, r), Nat.is_le(r, U.max_rank())), Bool.and(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r))), h), le_trans(1n, l, U.level(U.levelled(Nat.sub(U.cap(r), l), l, Nat.add(x, gain))), and_left(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r)), and_right(Bool.and(Nat.is_le(1n, r), Nat.is_le(r, U.max_rank())), Bool.and(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r))), h)), L.upgrades_level_never_drops(Nat.sub(U.cap(r), l), l, Nat.add(x, gain))), feed_high(r, l, Nat.add(x, gain), Equal.sym(Bool, True{}, Nat.is_lt(l, U.cap(r)), e)))
+
+law le_of_lt:
+  for +x: Nat
+  for +y: Nat
+  for +h: {Nat.is_lt(x, y) == True{} : Bool}
+  {Nat.is_le(1n+x, y) == True{} : Bool}
+
+def le_of_lt(x, y, h):
+  match x y:
+    case 0n 0n:
+      ex_falso({Nat.is_le(1n, 0n) == True{} : Bool}, ft_absurd(h))
+    case 0n 1n+q:
+      le_zero(q)
+    case 1n+p 0n:
+      ex_falso({Nat.is_le(2n+p, 0n) == True{} : Bool}, ft_absurd(h))
+    case 1n+p 1n+q:
+      le_of_lt(p, q, h)
+
+law rank_ok:
+  for +ok: Bool
+  for +rest: Bool
+  for +r: Nat
+  for +l: Nat
+  for +x: Nat
+  for +e: {ok == Bool.and(Nat.is_lt(r, U.max_rank()), rest) : Bool}
+  for +h: {U.bot_ok(U.B{r, l, x}) == True{} : Bool}
+  {U.bot_ok(U.rank_if(ok, U.B{r, l, x})) == True{} : Bool}
+
+def rank_ok(ok, rest, r, l, x, e, h):
+  match ok:
+    case False{}:
+      h
+    case True{}:
+      grown_ok(1n+r, U.G{1n, 0n, 0n, 0n}, and_both(Nat.is_le(1n, 1n+r), Nat.is_le(1n+r, 5n), le_zero(r), le_of_lt(r, 5n, and_left(Nat.is_lt(r, 5n), rest, Equal.sym(Bool, True{}, Bool.and(Nat.is_lt(r, 5n), rest), e)))), {==}, le_trans(1n, 10n, U.cap(1n+r), {==}, cap_mono(0n, 1n+r, le_zero(1n+r))))
+
+law bot_apply_ok:
+  for +e: U.BotEvent
+  for +b: U.Bot
+  for +h: {U.bot_ok(b) == True{} : Bool}
+  {U.bot_ok(U.bot_apply(e, b)) == True{} : Bool}
+
+def bot_apply_ok(e, b, h):
+  match e:
+    case U.Feed{+gain}:
+      match b:
+        case U.B{+r, +l, +x}:
+          feed_ok(Nat.is_lt(l, U.cap(r)), gain, r, l, x, {==}, h)
+    case U.RankUp{+paid}:
+      match b:
+        case U.B{+r, +l, +x}:
+          rank_ok(Bool.and(Nat.is_lt(r, U.max_rank()), Bool.and(Nat.is_le(U.cap(r), l), paid)), Bool.and(Nat.is_le(U.cap(r), l), paid), r, l, x, {==}, h)
+
+law bot_run_ok:
+  for +es: List<&2, U.BotEvent>
+  for +b: U.Bot
+  for +h: {U.bot_ok(b) == True{} : Bool}
+  {U.bot_ok(U.bot_run(es, b)) == True{} : Bool}
+
+def bot_run_ok(es, b, h):
+  match es:
+    case Nil{}:
+      h
+    case Con{+e, +rest}:
+      bot_run_ok(rest, U.bot_apply(e, b), bot_apply_ok(e, b, h))
+
+def L.upgrades_bot_always_valid(es):
+  bot_run_ok(es, U.fresh(), {==})
+
+def L.upgrades_rank_up_needs_sparks(b):
+  match b:
+    case U.B{+r, +l, +x}:
+      %and_false_r(Nat.is_le(U.cap(r), l)) : {U.rank_if(Bool.and(Nat.is_lt(r, U.max_rank()), _), U.B{r, l, x}) == U.B{r, l, x} : U.Bot}
+      %and_false_r(Nat.is_lt(r, U.max_rank())) : {U.rank_if(_, U.B{r, l, x}) == U.B{r, l, x} : U.Bot}
+      {==}
+
+def L.upgrades_rank_up_stops_at_top(paid, l, x):
+  {==}
+
+def L.upgrades_spend_needs_items(more, b):
+  match b:
+    case U.I{+s, +g, +u}:
+      %le_over(s, more) : {U.spend_if(_, 1n+Nat.add(s, more), U.I{s, g, u}) == U.I{s, g, u} : U.Bag}
+      {==}
+
+law spend_balanced:
+  for +ok: Bool
+  for +n: Nat
+  for +s: Nat
+  for +g: Nat
+  for +u: Nat
+  for +e: {ok == Nat.is_le(n, s) : Bool}
+  for +h: {Nat.is_eq(Nat.add(s, u), g) == True{} : Bool}
+  {U.balanced(U.spend_if(ok, n, U.I{s, g, u})) == True{} : Bool}
+
+def spend_balanced(ok, n, s, g, u, e, h):
+  match ok:
+    case False{}:
+      h
+    case True{}:
+      %sub_moves(n, s, u, Equal.sym(Bool, True{}, Nat.is_le(n, s), e)) : {Nat.is_eq(_, g) == True{} : Bool}
+      h
+
+law win_balanced:
+  for +n: Nat
+  for +s: Nat
+  for +g: Nat
+  for +u: Nat
+  for +h: {Nat.is_eq(Nat.add(s, u), g) == True{} : Bool}
+  {Nat.is_eq(Nat.add(Nat.add(n, s), u), Nat.add(n, g)) == True{} : Bool}
+
+def win_balanced(n, s, g, u, h):
+  match n:
+    case 0n:
+      h
+    case 1n+p:
+      win_balanced(p, s, g, u, h)
+
+law bag_apply_ok:
+  for +e: U.BagEvent
+  for +b: U.Bag
+  for +h: {U.balanced(b) == True{} : Bool}
+  {U.balanced(U.bag_apply(e, b)) == True{} : Bool}
+
+def bag_apply_ok(e, b, h):
+  match e:
+    case U.Win{+n}:
+      match b:
+        case U.I{+s, +g, +u}:
+          win_balanced(n, s, g, u, h)
+    case U.Spend{+n}:
+      match b:
+        case U.I{+s, +g, +u}:
+          spend_balanced(Nat.is_le(n, s), n, s, g, u, {==}, h)
+
+law bag_run_ok:
+  for +es: List<&2, U.BagEvent>
+  for +b: U.Bag
+  for +h: {U.balanced(b) == True{} : Bool}
+  {U.balanced(U.bag_run(es, b)) == True{} : Bool}
+
+def bag_run_ok(es, b, h):
+  match es:
+    case Nil{}:
+      h
+    case Con{+e, +rest}:
+      bag_run_ok(rest, U.bag_apply(e, b), bag_apply_ok(e, b, h))
+
+law eq_zero_add:
+  for +a: Nat
+  {Nat.is_eq(Nat.add(a, 0n), a) == True{} : Bool}
+
+def eq_zero_add(a):
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      eq_zero_add(p)
+
+def L.upgrades_items_ledger(from, es):
+  bag_run_ok(es, U.I{from, from, 0n}, eq_zero_add(from))
+
+law steps_mono:
+  for +a: Nat
+  for +b: Nat
+  for +h: {Nat.is_le(a, b) == True{} : Bool}
+  {Nat.is_le(S.steps(a), S.steps(b)) == True{} : Bool}
+
+def steps_mono(a, b, h):
+  match a b:
+    case 0n _:
+      le_zero(S.steps(b))
+    case 1n+p 0n:
+      ex_falso({Nat.is_le(S.steps(1n+p), 0n) == True{} : Bool}, ft_absurd(h))
+    case 1n+p 1n+q:
+      %Equal.sym(Nat, S.steps(1n+p), p, steps_succ(p)) : {Nat.is_le(_, S.steps(1n+q)) == True{} : Bool}
+      %Equal.sym(Nat, S.steps(1n+q), q, steps_succ(q)) : {Nat.is_le(p, _) == True{} : Bool}
+      h
+
+def L.upgrades_next_cap_never_weaker(r):
+  le_trans(S.factor(r, U.cap(r)), S.factor(1n+r, U.cap(r)), S.factor(1n+r, U.cap(1n+r)), L.stats_rank_never_weaker(r, U.cap(r)), mul_mono_r(S.rank_num(1n+r), S.level_num(U.cap(r)), S.level_num(U.cap(1n+r)), add_mono_r(40n, S.steps(U.cap(r)), S.steps(U.cap(1n+r)), steps_mono(U.cap(r), U.cap(1n+r), cap_mono(r, 1n+r, le_succ_f(r))))))

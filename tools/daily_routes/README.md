@@ -27,5 +27,5 @@ mask and writes `daily-int8.onnx` and `states.bin` (12 pretokenized scenarios). 
 
 ## Test
 
-`python tools/daily_routes/test_routes.py` (.NET 8) generates 366 days of routes and compares them with the recorded
+`python tools/daily_routes/test_routes.py` (.NET 8 or newer) generates 366 days of routes and compares them with the recorded
 output of the add-on's Java sampler. New scores change the routes, so update the recorded hash with them.
