@@ -199,10 +199,16 @@ public function track_change(before: Json, after: Json): Json
   else jsonout.obj_set(after, "changed", jsonout.json_int(number(before, "changed", 0) + 1)) end
 end
 
+-- text_length counts bytes: a Cyrillic letter takes two and a Chinese one three.
+public function letter_count(value: text): integer
+  intent: count the letters of a text
+  length(split(value, "")) - 2
+end
+
 public function valid_fields(req: Json, creating: boolean): boolean
   intent: validate the client name and tag limits before changing a document
-  let name: integer = text_length(trim(field_text(req, "name")))
-  let tag: integer = text_length(trim(field_text(req, "tag")))
+  let name: integer = letter_count(trim(field_text(req, "name")))
+  let tag: integer = letter_count(trim(field_text(req, "tag")))
   let valid_name: boolean = not creating and not jsonout.obj_has(req, "name") or name >= 1 and name <= 24
   let valid_tag: boolean = not creating and not jsonout.obj_has(req, "tag") or tag >= 2 and tag <= 5
   valid_name and valid_tag

@@ -194,7 +194,8 @@ function test_tutorial_login_marks_raid_and_base_tutorials_completed(): boolean
   let login: Json = result(fakeserver.dynamic("/tutorial/get-login-data", ""))
   let raids: Json = jsonout.obj_get(login, "RaidsTutorial")
   let shield: Json = jsonout.obj_get(login, "ShieldTutorial")
-  jsonout.as_text(jsonout.obj_get(raids, "s")) == "completed" and jsonout.as_text(jsonout.obj_get(shield, "s")) == "completed"
+  let classes: Json = jsonout.obj_get(login, "ClassAdvantageTutorial")
+  jsonout.as_text(jsonout.obj_get(classes, "s")) == "completed" and jsonout.as_text(jsonout.obj_get(raids, "s")) == "completed" and jsonout.as_text(jsonout.obj_get(shield, "s")) == "completed"
 end
 
 function test_custom_story_routes_preserve_selected_team_and_keep_template_state_independent_part1(detail: Json, active: Json, custom_user: Json, moved: Json): boolean
@@ -819,6 +820,13 @@ function test_account_name_renames_the_session(): boolean
   jsonout.type_name(jsonout.obj_get(response(checked), "error")) == "null" and contains_text(refused, "\"err\"") and user_name == "Prime_One" and fakeserver.session_for_token(session.stoken).name == "Prime_One" and fakeserver.clean_nickname("ab") == "" and fakeserver.clean_nickname("A52 de X") == "" and fakeserver.clean_nickname("擎天柱老大") == "擎天柱老大" and fakeserver.clean_nickname("a|bcd") == ""
 end
 
+function test_nickname_limit_counts_letters(): boolean
+  intent: test that the limit of 3 to 16 counts letters and not bytes
+  let long: text = "АБВГДЕЖЗИКЛМНОПР"
+  let kept: boolean = fakeserver.clean_nickname("ОптимусПрайм") == "ОптимусПрайм" and fakeserver.clean_nickname("機械戰士隊長") == "機械戰士隊長" and fakeserver.clean_nickname(long) == long
+  kept and fakeserver.clean_nickname(long ++ "С") == "" and fakeserver.clean_nickname("机") == "" and fakeserver.clean_nickname("") == "" and fakeserver.clean_nickname("SixteenLettersAB") != "" and fakeserver.clean_nickname("SeventeenLettersA") == ""
+end
+
 function ave_entry(ent: Json): Json
   intent: get the alliance mission entitlement
   jsonout.obj_get(jsonout.obj_get(ent, "act"), "ave_join")
@@ -875,6 +883,7 @@ function main_group_4_existing(): integer
   mutable failed: integer = 0
   set failed = failed + report("test_login_reports_arena_capable_account_level", test_login_reports_arena_capable_account_level())
   set failed = failed + report("test_login_names_player_with_nickname_not_device", test_login_names_player_with_nickname_not_device())
+  set failed = failed + report("test_nickname_limit_counts_letters", test_nickname_limit_counts_letters())
   set failed = failed + report("test_account_name_renames_the_session", test_account_name_renames_the_session())
   set failed = failed + report("test_ave_event_and_difficulty_sets_are_served", test_ave_event_and_difficulty_sets_are_served())
   set failed = failed + report("test_ave_profile_and_alliance_refresh_are_consistent", test_ave_profile_and_alliance_refresh_are_consistent())
@@ -923,7 +932,7 @@ function main(): nothing
   if sharding.is_sharded() then
   print("shard " ++ to_text(sharding.shard_index()) ++ ": " ++ to_text(failed) ++ " failed")
 else
-  print(to_text(50 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(51 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
 end
   if failed > 0 then
   exit_process(1)

@@ -1109,6 +1109,50 @@ function main_group_1(): integer
   failed
 end
 
+-- The client reads a missing or misnamed one of these as zero, and blocks, critical hits and class advantage then do nothing.
+function fights_at_full_strength(fighter: Json): boolean
+  intent: check that a fighter record has its combat numbers under the names the client reads
+  let crit: decimal = jsonout.as_dec(jsonout.obj_get(fighter, "crit_rate")) / 111.0
+  let no_alias: boolean = not jsonout.obj_has(fighter, "cr") and not jsonout.obj_has(fighter, "cpw")
+  no_alias and crit > 0.04 and crit < 0.06 and jsonout.as_dec(jsonout.obj_get(fighter, "crit_damage")) == 0.5 and jsonout.as_dec(jsonout.obj_get(fighter, "block_proficiency")) == 0.75 and jsonout.as_dec(jsonout.obj_get(fighter, "class_power")) == 1.0
+end
+
+function test_every_fighter_record_has_its_combat_numbers(): boolean
+  intent: test
+  mutable passed: boolean = true
+  for entry in gamedata.roster() do
+    let request: Json = jsonout.json_obj([jsonout.json_pair("bid", jsonout.json_text(entry.bid))])
+    let detail: Json = unwrap_or(get(jsonout.list_items(gamedata.build_base_hero_details([request])), 0), jsonout.json_null())
+    set passed = passed and fights_at_full_strength(detail) and fights_at_full_strength(gamedata.build_hero_entry(entry.bid, 1, 1)) and fights_at_full_strength(gamedata.build_hero_base(entry.bid, 1))
+  end
+  passed
+end
+
+function class_wheel_is_right(classes: Json): boolean
+  intent: check who beats whom against the loading tips of the game, and that the bonuses are fractions the client adds
+  let order: a list of text = ["scou", "tech", "demo", "tact", "braw", "warr", "scou"]
+  mutable passed: boolean = jsonout.obj_keys_count(classes) == 6
+  for index in range(0, 6) do
+    let row: Json = jsonout.obj_get(classes, unwrap_or(get(order, index), ""))
+    let beaten: a list of Json = jsonout.list_items(jsonout.obj_get(row, "ideal_contender"))
+    set passed = passed and length(beaten) == 1 and jsonout.as_text(unwrap_or(get(beaten, 0), jsonout.json_null())) == unwrap_or(get(order, index + 1), "")
+    set passed = passed and jsonout.as_dec(jsonout.obj_get(row, "attack_bonus")) == 0.25 and jsonout.as_dec(jsonout.obj_get(row, "attack_penalty")) == 0.0 - 0.2
+  end
+  passed
+end
+
+function captured_result(file: text): Json
+  intent: read the result of a captured answer
+  jsonout.obj_get(jsonout.parse_json(read_file(path_join(gamedata.resp_dir(), file))), "result")
+end
+
+function test_class_wheel_matches_the_loading_tips(): boolean
+  intent: test
+  let account: Json = jsonout.obj_get(captured_result("GET__account_data.mono310.json"), "bcg")
+  let login: Json = captured_result("GET__bcg_getLoginData.mono310.json")
+  class_wheel_is_right(gamedata.build_hero_classes()) and class_wheel_is_right(jsonout.obj_get(account, "heroClasses")) and class_wheel_is_right(jsonout.obj_get(login, "heroClasses"))
+end
+
 function main_group_2(): integer
   intent: run
   mutable failed: integer = 0
@@ -1120,6 +1164,8 @@ function main_group_2(): integer
   set failed = failed + report("test_generated_login_snapshot_has_three_specials_for_every_bot", test_generated_login_snapshot_has_three_specials_for_every_bot(), "generated login special counts were wrong")
   set failed = failed + report("test_generated_user_data_snapshot_has_three_specials_for_every_bot", test_generated_user_data_snapshot_has_three_specials_for_every_bot(), "generated user-data special counts were wrong")
   set failed = failed + report("test_generated_module_snapshots", test_generated_module_snapshots(), "module catalog entries were absent or inconsistent across login and user data")
+  set failed = failed + report("test_every_fighter_record_has_its_combat_numbers", test_every_fighter_record_has_its_combat_numbers(), "a fighter record lacked its block, critical hit or class numbers")
+  set failed = failed + report("test_class_wheel_matches_the_loading_tips", test_class_wheel_matches_the_loading_tips(), "the class wheel was wrong")
   set failed = failed + report("test_normal_attack_levels_have_nonzero_damage_rows", test_normal_attack_levels_have_nonzero_damage_rows(), "attack values were wrong")
   failed
 end
@@ -1181,7 +1227,7 @@ function main(): nothing
   if sharding.is_sharded() then
   print("shard " ++ to_text(sharding.shard_index()) ++ ": " ++ to_text(failed) ++ " failed")
 else
-  print(to_text(81 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(83 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
 end
   if failed > 0 then
   exit_process(1)

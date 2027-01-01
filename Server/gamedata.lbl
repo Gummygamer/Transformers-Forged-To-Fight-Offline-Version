@@ -702,9 +702,22 @@ function class_names(): a list of TextEntry
   [TextEntry { key: "braw", value: "Brawler" }, TextEntry { key: "tact", value: "Tactician" }, TextEntry { key: "scou", value: "Scout" }, TextEntry { key: "demo", value: "Demolitions" }, TextEntry { key: "warr", value: "Warrior" }, TextEntry { key: "tech", value: "Tech" }]
 end
 
+-- Each class beats the next one and the last beats the first, the order the loading tips of the game give
+-- (ID_LOADING_TIPS_20 to 25).
 function class_ring(): a list of text
-  intent: return
-  ["braw", "tact", "scou", "demo", "warr", "tech"]
+  intent: list the classes so that each one beats the next
+  ["scou", "tech", "demo", "tact", "braw", "warr"]
+end
+
+-- The 3.1.0 client multiplies attack by 1 + class_power * bonus, so both are fractions to add and not multipliers.
+function class_attack_bonus(): decimal
+  intent: the share of attack a bot gains against the class it beats
+  0.25
+end
+
+function class_attack_penalty(): decimal
+  intent: the share of attack a bot loses against the class that beats it, negative because the client adds it
+  0.0 - 0.2
 end
 
 function class_name(cid: text): text
@@ -730,12 +743,14 @@ end
 public function build_hero_classes(): Json
   intent: build
   let ring: a list of text = class_ring()
+  let bonus: decimal = class_attack_bonus()
+  let penalty: decimal = class_attack_penalty()
   mutable output: a list of Pair = []
   mutable index: integer = 0
   for cid in ring do
     let beats: text = next_class(ring, index)
     let name: text = class_name(cid)
-    let row: Json = jsonout.json_obj([pair_text("id", cid), pair_text("cid", cid), pair_text("class_id", cid), pair_text("n", name), pair_text("name", name), pair_text("class_name", name), pair_dec("ab", 1.1), pair_dec("atkb", 1.1), pair_dec("attack_bonus", 1.1), pair_dec("atkp", 0.9), pair_dec("attack_penalty", 0.9), jsonout.json_pair("ic", jsonout.json_list([jsonout.json_text(beats)])), jsonout.json_pair("ideal_contender", jsonout.json_list([jsonout.json_text(beats)]))])
+    let row: Json = jsonout.json_obj([pair_text("id", cid), pair_text("cid", cid), pair_text("class_id", cid), pair_text("n", name), pair_text("name", name), pair_text("class_name", name), pair_dec("ab", bonus), pair_dec("atkb", bonus), pair_dec("attack_bonus", bonus), pair_dec("atkp", penalty), pair_dec("attack_penalty", penalty), jsonout.json_pair("ic", jsonout.json_list([jsonout.json_text(beats)])), jsonout.json_pair("ideal_contender", jsonout.json_list([jsonout.json_text(beats)]))])
     set output = append(output, jsonout.json_pair(cid, row))
     set index = index + 1
   end
@@ -872,9 +887,17 @@ function hero_base_identity_pairs(bid: text, rank: integer, star: integer, stats
   [pair_text("id", bid), pair_int("r", rank), pair_int("m", hero_max_level(rank)), pair_int("max_level", hero_max_level(rank)), pair_int("s", star), pair_int("max_hp", stats.hp), pair_int("mhpb", stats.hp), pair_int("attack", stats.atk), pair_int("attb", stats.atk), pair_int("mana_start", diag_mana_start()), pair_int("stun_time", 0), pair_int("special_attacks", max_special_attacks(bid, star)), pair_int("rating", rating_for(stats.hp, stats.atk)), pair_int("rating_hp", stats.hp / 2), pair_int("rating_attack", stats.atk / 2), pair_int("rating_hp_base", stats.hp / 2), pair_int("rating_attack_base", stats.atk / 2), pair_int("ab", 0)]
 end
 
+-- Every record a fighter is built from needs these: the client reads a missing one as zero, and then a block stops
+-- nothing and a critical hit or a class advantage adds nothing. crit_rate is a rating the client divides by 111, so
+-- 5.55 is a 5% chance. crit_damage is the part added on top of a normal hit.
+function fighter_combat_pairs(): a list of Pair
+  intent: list the critical hit, block and class strength of a fighter under the names the client reads
+  [pair_dec("crit_rate", 5.55), pair_dec("crit_damage", 0.5), pair_dec("block_proficiency", 0.75), pair_dec("class_power", 1.0)]
+end
+
 function hero_base_combat_pairs(hp: integer): a list of Pair
   intent: list the health and combat chance pairs of a base hero
-  [pair_dec("hp", to_decimal(hp)), pair_dec("armor", 0.0), pair_dec("crit_chance", 0.05), pair_dec("crit_damage", 1.5), pair_dec("perfect_block_chance", 0.1), pair_dec("block_proficiency", 0.75), pair_dec("mana_gain", mana_gain_rate()), pair_dec("resist_magic", 0.0), pair_dec("resist_physical", 0.0), pair_dec("stun_chance", 0.05)]
+  [pair_dec("hp", to_decimal(hp)), pair_dec("armor", 0.0), pair_dec("crit_chance", 0.05), pair_dec("perfect_block_chance", 0.1), pair_dec("mana_gain", mana_gain_rate()), pair_dec("resist_magic", 0.0), pair_dec("resist_physical", 0.0), pair_dec("stun_chance", 0.05)]
 end
 
 function zero_pairs(keys: a list of text): a list of Pair
@@ -888,7 +911,7 @@ end
 
 function hero_base_zero_pairs(): a list of Pair
   intent: list the zero bonus and resistance pairs of a base hero
-  zero_pairs(["cr", "rcr", "rcd", "spb", "pjb", "cpw", "ap", "bp", "il", "il2", "il3", "is4", "eg", "fg", "ar", "hr", "hm", "am", "hrhp", "hra"])
+  zero_pairs(["rcr", "rcd", "spb", "pjb", "ap", "bp", "il", "il2", "il3", "is4", "eg", "fg", "ar", "hr", "hm", "am", "hrhp", "hra"])
 end
 
 function hero_base_mod_pairs(bid: text): a list of Pair
@@ -900,7 +923,7 @@ public function build_hero_base(bid: text, rank: integer): Json
   intent: build the base record of one hero at a rank
   let entry: RosterEntry = roster_entry(bid)
   let stats: Stats = base_stats(bid, rank, 1)
-  jsonout.json_obj(concat(concat(hero_base_identity_pairs(bid, rank, entry.star, stats), hero_base_combat_pairs(stats.hp)), concat(hero_base_zero_pairs(), hero_base_mod_pairs(bid))))
+  jsonout.json_obj(concat(concat(hero_base_identity_pairs(bid, rank, entry.star, stats), concat(hero_base_combat_pairs(stats.hp), fighter_combat_pairs())), concat(hero_base_zero_pairs(), hero_base_mod_pairs(bid))))
 end
 
 public function build_heroes(): Json
@@ -957,7 +980,7 @@ end
 public function build_hero_entry_xp(bid: text, rank: integer, level: integer, xp: integer): Json
   intent: build the entry of one hero at a rank and level holding some experience toward the next level
   let entry: RosterEntry = roster_entry(bid)
-  jsonout.json_obj(concat(hero_entry_stat_pairs(bid, rank, level, xp, base_stats(bid, rank, level)), hero_entry_extra_pairs(bid, entry.star)))
+  jsonout.json_obj(concat(hero_entry_stat_pairs(bid, rank, level, xp, base_stats(bid, rank, level)), concat(fighter_combat_pairs(), hero_entry_extra_pairs(bid, entry.star))))
 end
 
 public function default_team(): a list of text
@@ -3196,12 +3219,12 @@ end
 -- "rating" is what quest boss cards show; the pre-fight screen shows rating_hp + rating_attack, so the two must agree.
 function base_detail_head_pairs(bid: text, rank: integer, level: integer, stats: Stats): a list of Pair
   intent: list the identity, art and stat pairs of a base hero detail
-  [pair_text("bid", bid), pair_int("rank", rank), pair_int("level", level), jsonout.json_pair("sig_lvl", sig_ability_json(bid)), pair_text("i", art_base(bid)), pair_text("img", art_base(bid)), pair_text("m", model_id(bid)), pair_text("mdl", model_id(bid)), pair_int("rating", stats.hp + stats.atk), pair_int("rating_hp", stats.hp), pair_int("max_hp", stats.hp), pair_int("rating_attack", stats.atk), pair_int("attack", stats.atk), pair_int("health", stats.hp), pair_int("armor", 0), pair_int("crit_rate", 0), pair_int("crit_dmg", 0), pair_int("block_prof", 0), pair_int("perfect_block", 0), jsonout.json_pair("sig_ability", sig_ability_json(bid)), pair_int("max_sig", 99)]
+  [pair_text("bid", bid), pair_int("rank", rank), pair_int("level", level), jsonout.json_pair("sig_lvl", sig_ability_json(bid)), pair_text("i", art_base(bid)), pair_text("img", art_base(bid)), pair_text("m", model_id(bid)), pair_text("mdl", model_id(bid)), pair_int("rating", stats.hp + stats.atk), pair_int("rating_hp", stats.hp), pair_int("max_hp", stats.hp), pair_int("rating_attack", stats.atk), pair_int("attack", stats.atk), pair_int("health", stats.hp), pair_int("armor", 0), pair_int("perfect_block", 0), jsonout.json_pair("sig_ability", sig_ability_json(bid)), pair_int("max_sig", 99)]
 end
 
 function base_detail_tail_pairs(bid: text, star: integer): a list of Pair
   intent: list the bonus, modifier and mana pairs of a base hero detail
-  [pair_dec("res_crit_rate", 0.0), pair_dec("res_crit_dmg", 0.0), pair_dec("special_bonus", 0.0), pair_dec("proj_bonus", 0.0), pair_dec("class_power", 0.0), pair_dec("armor_pen", 0.0), pair_dec("block_pen", 0.0), pair_text("buff_type", "none"), pair_text("sbuff_type", "none"), jsonout.json_pair("sig_mods", jsonout.json_list(if bid == "SIG_TEST_DISABLED" then [jsonout.json_text("my_test_mod")] else [] end)), jsonout.json_pair("stat_mods", bot_abilities_json(bid)), jsonout.json_pair("buff_mods", jsonout.json_list([])), pair_int("special_attacks", max_special_attacks(bid, star)), pair_bool("user_owned", true), pair_dec("mana_gain", mana_gain_rate()), pair_int("mana_start", diag_mana_start()), jsonout.json_pair("synergyBonuses", jsonout.json_list([])), jsonout.json_pair("pvpb", jsonout.json_obj([]))]
+  [pair_dec("res_crit_rate", 0.0), pair_dec("res_crit_dmg", 0.0), pair_dec("special_bonus", 0.0), pair_dec("proj_bonus", 0.0), pair_dec("armor_pen", 0.0), pair_dec("block_pen", 0.0), pair_text("buff_type", "none"), pair_text("sbuff_type", "none"), jsonout.json_pair("sig_mods", jsonout.json_list(if bid == "SIG_TEST_DISABLED" then [jsonout.json_text("my_test_mod")] else [] end)), jsonout.json_pair("stat_mods", bot_abilities_json(bid)), jsonout.json_pair("buff_mods", jsonout.json_list([])), pair_int("special_attacks", max_special_attacks(bid, star)), pair_bool("user_owned", true), pair_dec("mana_gain", mana_gain_rate()), pair_int("mana_start", diag_mana_start()), jsonout.json_pair("synergyBonuses", jsonout.json_list([])), jsonout.json_pair("pvpb", jsonout.json_obj([]))]
 end
 
 function base_hero_detail(hero: Json): Json
@@ -3209,7 +3232,7 @@ function base_hero_detail(hero: Json): Json
   let bid: text = hero_bid(hero)
   let rank: integer = hero_int(hero, "rank", 1)
   let level: integer = hero_int(hero, "level", 1)
-  jsonout.json_obj(concat(base_detail_head_pairs(bid, rank, level, base_stats(bid, rank, level)), base_detail_tail_pairs(bid, roster_entry(bid).star)))
+  jsonout.json_obj(concat(base_detail_head_pairs(bid, rank, level, base_stats(bid, rank, level)), concat(fighter_combat_pairs(), base_detail_tail_pairs(bid, roster_entry(bid).star))))
 end
 
 public function build_base_hero_details(req_heroes: a list of Json): Json

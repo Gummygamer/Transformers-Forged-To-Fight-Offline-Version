@@ -312,8 +312,8 @@ function completed_tutorial(tid: text): Pair
 end
 
 public function tutorial_login_completed_response(): text
-  intent: encode the login data: FTE complete, plus the tutorials the raid, base and bot upgrade screens would otherwise start (their overlays block those screens)
-  compact_envelope(jsonout.json_obj([jsonout.json_pair("FTE", jsonout.json_obj([pair_int("s", 2), pair_text("current_bid", "FTEComplete"), jsonout.json_pair("branches", jsonout.json_obj([]))])), completed_tutorial("ShieldTutorial"), completed_tutorial("RaidsTutorial"), completed_tutorial("BotPlacementTutorial"), completed_tutorial("NavToQuestTutorial"), completed_tutorial("FightResultsTutorial"), completed_tutorial("ModTutorial"), completed_tutorial("RelicsTutorial"), completed_tutorial("SparksTutorial"), completed_tutorial("ForgeBotTutorial"), completed_tutorial("RankUpTutorial"), completed_tutorial("UpgradeBotsScreen"), completed_tutorial("BotDupedTutorial"), completed_tutorial("ForgeModTutorial")]))
+  intent: encode the login data: FTE complete, plus the tutorials the raid, base and bot upgrade screens would otherwise start (their overlays block those screens, or come back at every launch)
+  compact_envelope(jsonout.json_obj([jsonout.json_pair("FTE", jsonout.json_obj([pair_int("s", 2), pair_text("current_bid", "FTEComplete"), jsonout.json_pair("branches", jsonout.json_obj([]))])), completed_tutorial("ShieldTutorial"), completed_tutorial("RaidsTutorial"), completed_tutorial("BotPlacementTutorial"), completed_tutorial("NavToQuestTutorial"), completed_tutorial("FightResultsTutorial"), completed_tutorial("ModTutorial"), completed_tutorial("RelicsTutorial"), completed_tutorial("SparksTutorial"), completed_tutorial("ForgeBotTutorial"), completed_tutorial("RankUpTutorial"), completed_tutorial("UpgradeBotsScreen"), completed_tutorial("BotDupedTutorial"), completed_tutorial("ForgeModTutorial"), completed_tutorial("ClassAdvantageTutorial")]))
 end
 
 function tutorial_login_response(): text
@@ -1023,7 +1023,7 @@ end
 public function clean_nickname(value: text): text
   intent: clean a chosen nickname allowing letters, digits, Unicode and CJK, - and _ while rejecting spaces, separators and control chars (3 to 16 characters)
   let trimmed: text = trim(value)
-  let len: integer = text_length(trimmed)
+  let len: integer = social.letter_count(trimmed)
   if len < 3 or len > 16 then
     ""
   else if contains_text(trimmed, " ") or contains_text(trimmed, "|") or contains_text(trimmed, ",") or contains_text(trimmed, "\n") or contains_text(trimmed, "\r") or contains_text(trimmed, "\t") or contains_text(trimmed, "\"") or contains_text(trimmed, "\\") then

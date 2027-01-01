@@ -261,6 +261,14 @@ function recommended_members(): boolean
   false
 end
 
+function letter_limits(): boolean
+  intent: check that Cyrillic and Chinese names and tags get the same limits as Latin ones
+  let good: Json = jsonout.parse_json("\{\"name\":\"СоюзАвтоботовЗемли\",\"tag\":\"АВТОБ\"\}")
+  let long_tag: Json = jsonout.parse_json("\{\"name\":\"機械戰士\",\"tag\":\"機械戰士隊長\"\}")
+  let short_tag: Json = jsonout.parse_json("\{\"name\":\"機械戰士\",\"tag\":\"機\"\}")
+  social.valid_fields(good, true) and not social.valid_fields(long_tag, true) and not social.valid_fields(short_tag, true)
+end
+
 function bulk_test(): boolean
   intent: verify local and mesh member profile lookup in order
   let body: Json = jsonout.parse_json("\{\"api\":1,\"uids\":[1000000000001,\"7000000000002\"]\}")
@@ -388,12 +396,13 @@ function main(): nothing
   set failed = failed + report("alliance discovery and query filtering", find_test())
   set failed = failed + report("sole leader leaves and dissolves alliance", leave_test())
   set failed = failed + report("recommended mesh alliance has members", recommended_members())
+  set failed = failed + report("name and tag limits count letters", letter_limits())
   set failed = failed + report("bulk local and mesh profiles", bulk_test())
   set failed = failed + report("foreign join is optimistic and drains once", join_test())
   set failed = failed + report("mesh refresh and details roster", mesh_views())
   set failed = failed + report("newer foreign record revokes membership", revoked_test())
   set failed = failed + report("leader sync, ranks and kick update versions", leader_test())
-  print(to_text(18 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
+  print(to_text(19 - failed) ++ " passed, " ++ to_text(failed) ++ " failed")
   if failed > 0 then exit_process(1) end
 end
 main()
