@@ -15,3 +15,17 @@ commit that removed them.
 
 An experimental [Switch 2 homebrew prototype](switch2/README.md) plays the Act 1 fixture with standalone 2D combat.
 The [native port diagnostic](switch2/README.md#full-port-work) uses a separate Rust scene runtime and the original APK.
+
+## License
+
+The original revival code and project documentation in the current source tree are
+available under the [MIT License](LICENSE), except where a file or dependency
+carries its own license or notice. Existing third-party licenses and notices
+continue to apply to that material.
+
+This license does not cover the original game's APK, proprietary code (including
+code recovered from the APK), assets, or trademarks. Those rights remain with
+their respective owners. It does not grant permission to redistribute game
+files or imply endorsement by the game's rights holders. See
+[COMPLIANCE.md](COMPLIANCE.md) for details on third-party material and local
+build inputs.
