@@ -2573,7 +2573,7 @@ def rank_ok(ok, rest, r, l, x, e, h):
     case False{}:
       h
     case True{}:
-      grown_ok(1n+r, U.G{1n, 0n, 0n, 0n}, and_both(Nat.is_le(1n, 1n+r), Nat.is_le(1n+r, 5n), le_zero(r), le_of_lt(r, 5n, and_left(Nat.is_lt(r, 5n), rest, Equal.sym(Bool, True{}, Bool.and(Nat.is_lt(r, 5n), rest), e)))), {==}, le_trans(1n, 10n, U.cap(1n+r), {==}, cap_mono(0n, 1n+r, le_zero(1n+r))))
+      grown_ok(1n+r, U.G{l, 0n, 0n, 0n}, and_both(Nat.is_le(1n, 1n+r), Nat.is_le(1n+r, 5n), le_zero(r), le_of_lt(r, 5n, and_left(Nat.is_lt(r, 5n), rest, Equal.sym(Bool, True{}, Bool.and(Nat.is_lt(r, 5n), rest), e)))), and_left(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r)), and_right(Bool.and(Nat.is_le(1n, r), Nat.is_le(r, U.max_rank())), Bool.and(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r))), h)), le_trans(l, U.cap(r), U.cap(1n+r), and_right(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r)), and_right(Bool.and(Nat.is_le(1n, r), Nat.is_le(r, U.max_rank())), Bool.and(Nat.is_le(1n, l), Nat.is_le(l, U.cap(r))), h)), cap_mono(r, 1n+r, le_succ_f(r))))
 
 law bot_apply_ok:
   for +e: U.BotEvent
@@ -2720,3 +2720,136 @@ def steps_mono(a, b, h):
 
 def L.upgrades_next_cap_never_weaker(r):
   le_trans(S.factor(r, U.cap(r)), S.factor(1n+r, U.cap(r)), S.factor(1n+r, U.cap(1n+r)), L.stats_rank_never_weaker(r, U.cap(r)), mul_mono_r(S.rank_num(1n+r), S.level_num(U.cap(r)), S.level_num(U.cap(1n+r)), add_mono_r(40n, S.steps(U.cap(r)), S.steps(U.cap(1n+r)), steps_mono(U.cap(r), U.cap(1n+r), cap_mono(r, 1n+r, le_succ_f(r))))))
+
+# A strictly larger first factor gives a strictly larger product.
+law mul_strict_l:
+  for +x: Nat
+  for +y: Nat
+  for +j: Nat
+  for +h: {Nat.is_le(1n+x, y) == True{} : Bool}
+  {Nat.is_le(1n+Nat.mul(x, 1n+j), Nat.mul(y, 1n+j)) == True{} : Bool}
+
+def mul_strict_l(x, y, j, h):
+  match y:
+    case 0n:
+      ex_falso({Nat.is_le(1n+Nat.mul(x, 1n+j), 0n) == True{} : Bool}, ft_absurd(h))
+    case 1n+q:
+      le_trans(Nat.mul(x, 1n+j), Nat.add(j, Nat.mul(x, 1n+j)), Nat.add(j, Nat.mul(q, 1n+j)), le_add_front(j, Nat.mul(x, 1n+j)), add_mono_r(j, Nat.mul(x, 1n+j), Nat.mul(q, 1n+j), mul_mono_l(x, q, 1n+j, h)))
+
+law rank_num_rises:
+  for +r: Nat
+  {Nat.is_le(1n+S.rank_num(1n+r), S.rank_num(2n+r)) == True{} : Bool}
+
+def rank_num_rises(r):
+  %Equal.sym(Nat, S.steps(1n+r), r, steps_succ(r)) : {Nat.is_le(1n+Nat.add(20n, Nat.mul(7n, _)), S.rank_num(2n+r)) == True{} : Bool}
+  %Equal.sym(Nat, S.steps(2n+r), 1n+r, steps_succ(1n+r)) : {Nat.is_le(1n+Nat.add(20n, Nat.mul(7n, r)), Nat.add(20n, Nat.mul(7n, _))) == True{} : Bool}
+  mul_strict(6n, r, 1n+r, le_refl_f(1n+r))
+
+def L.upgrades_rank_up_is_stronger(r, l, x, ok):
+  %Equal.sym(Bool, U.can_rank_up(True{}, 1n+r, l), True{}, ok) : {Nat.is_lt(S.factor(1n+r, l), U.power(U.rank_if(_, U.B{1n+r, l, x}))) == True{} : Bool}
+  lt_of_le(S.factor(1n+r, l), S.factor(2n+r, l), mul_strict_l(S.rank_num(1n+r), S.rank_num(2n+r), Nat.add(39n, S.steps(l)), rank_num_rises(r)))
+
+law factor_level_mono:
+  for +r: Nat
+  for +a: Nat
+  for +b: Nat
+  for +h: {Nat.is_le(a, b) == True{} : Bool}
+  {Nat.is_le(S.factor(r, a), S.factor(r, b)) == True{} : Bool}
+
+def factor_level_mono(r, a, b, h):
+  mul_mono_r(S.rank_num(r), S.level_num(a), S.level_num(b), add_mono_r(40n, S.steps(a), S.steps(b), steps_mono(a, b, h)))
+
+law grown_power:
+  for +r: Nat
+  for +l: Nat
+  for +g: U.Grown
+  for +h: {Nat.is_le(l, U.level(g)) == True{} : Bool}
+  {Nat.is_le(S.factor(r, l), U.power(U.grown_bot(r, g))) == True{} : Bool}
+
+def grown_power(r, l, g, h):
+  match g:
+    case U.G{+l2, +x, +used, +lost}:
+      factor_level_mono(r, l, l2, h)
+
+law feed_power:
+  for +ok: Bool
+  for +gain: Nat
+  for +r: Nat
+  for +l: Nat
+  for +x: Nat
+  {Nat.is_le(S.factor(r, l), U.power(U.feed_if(ok, gain, U.B{r, l, x}))) == True{} : Bool}
+
+def feed_power(ok, gain, r, l, x):
+  match ok:
+    case False{}:
+      le_refl_f(S.factor(r, l))
+    case True{}:
+      grown_power(r, l, U.levelled(Nat.sub(U.cap(r), l), l, Nat.add(x, gain)), L.upgrades_level_never_drops(Nat.sub(U.cap(r), l), l, Nat.add(x, gain)))
+
+law rank_power:
+  for +ok: Bool
+  for +r: Nat
+  for +l: Nat
+  for +x: Nat
+  {Nat.is_le(S.factor(r, l), U.power(U.rank_if(ok, U.B{r, l, x}))) == True{} : Bool}
+
+def rank_power(ok, r, l, x):
+  match ok:
+    case False{}:
+      le_refl_f(S.factor(r, l))
+    case True{}:
+      L.stats_rank_never_weaker(r, l)
+
+law bot_apply_power:
+  for +e: U.BotEvent
+  for +b: U.Bot
+  {Nat.is_le(U.power(b), U.power(U.bot_apply(e, b))) == True{} : Bool}
+
+def bot_apply_power(e, b):
+  match e:
+    case U.Feed{+gain}:
+      match b:
+        case U.B{+r, +l, +x}:
+          feed_power(Nat.is_lt(l, U.cap(r)), gain, r, l, x)
+    case U.RankUp{+paid}:
+      match b:
+        case U.B{+r, +l, +x}:
+          rank_power(U.can_rank_up(paid, r, l), r, l, x)
+
+def L.upgrades_never_weaken(es, b):
+  match es:
+    case Nil{}:
+      le_refl_f(U.power(b))
+    case Con{+e, +rest}:
+      le_trans(U.power(b), U.power(U.bot_apply(e, b)), U.power(U.bot_run(rest, U.bot_apply(e, b))), bot_apply_power(e, b), L.upgrades_never_weaken(rest, U.bot_apply(e, b)))
+
+law max_right:
+  for +a: Nat
+  for +b: Nat
+  {Nat.is_le(b, Nat.max(a, b)) == True{} : Bool}
+
+def max_right(a, b):
+  match a b:
+    case 0n 0n:
+      {==}
+    case 0n 1n+q:
+      le_refl_f(1n+q)
+    case 1n+p 0n:
+      le_zero(1n+p)
+    case 1n+p 1n+q:
+      max_right(p, q)
+
+law cap_is_floor:
+  for +r: Nat
+  {Nat.mul(10n, S.steps(2n+r)) == U.cap(1n+r) : Nat}
+
+def cap_is_floor(r):
+  match r:
+    case 0n:
+      {==}
+    case 1n+k:
+      {==}
+
+def L.upgrades_old_reset_is_repaired(r, l):
+  %cap_is_floor(r) : {Nat.is_le(S.factor(1n+r, _), S.factor(2n+r, U.kept_level(2n+r, l))) == True{} : Bool}
+  le_trans(S.factor(1n+r, Nat.mul(10n, S.steps(2n+r))), S.factor(2n+r, Nat.mul(10n, S.steps(2n+r))), S.factor(2n+r, U.kept_level(2n+r, l)), L.stats_rank_never_weaker(1n+r, Nat.mul(10n, S.steps(2n+r))), factor_level_mono(2n+r, Nat.mul(10n, S.steps(2n+r)), U.kept_level(2n+r, l), max_right(l, Nat.mul(10n, S.steps(2n+r)))))

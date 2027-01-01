@@ -1,4 +1,5 @@
 import Base
+import ./Stats.bend as S
 
 # Model of bot upgrades: Server/upgrades.lbl levelled, upgrade_hero, evolve_hero, owns_all and
 # change_counts, with hero_max_rank, hero_max_level and hero_xp_to_next of gamedata.lbl.
@@ -90,13 +91,16 @@ def rank_if(ok: Bool, b: Bot) -> Bot:
     case True{}:
       match b:
         case B{r, l, x}:
-          B{1n+r, 1n, 0n}
+          B{1n+r, l, 0n}
 
-# upgrades.lbl evolve_hero: paid is whether the inventory holds the whole recipe.
+def can_rank_up(paid: Bool, +r: Nat, +l: Nat) -> Bool:
+  Bool.and(Nat.is_lt(r, max_rank()), Bool.and(Nat.is_le(cap(r), l), paid))
+
+# upgrades.lbl evolve_hero: paid is whether the inventory holds the whole recipe. The level is kept.
 def rank_up(paid: Bool, +b: Bot) -> Bot:
   match b:
     case B{+r, +l, +x}:
-      rank_if(Bool.and(Nat.is_lt(r, max_rank()), Bool.and(Nat.is_le(cap(r), l), paid)), B{r, l, x})
+      rank_if(can_rank_up(paid, r, l), B{r, l, x})
 
 type BotEvent is Data:
   Feed{gain: Nat}
@@ -115,6 +119,16 @@ def bot_run(es: List<&2, BotEvent>, +b: Bot) -> Bot:
       b
     case Con{e, rest}:
       bot_run(rest, bot_apply(e, b))
+
+# The stat factor of a bot (Stats.bend): its health and attack are fixed numbers times this.
+def power(b: Bot) -> Nat:
+  match b:
+    case B{+r, +l, x}:
+      S.factor(r, l)
+
+# gamedata.lbl kept_level: the level read from a save, where an old rank up may have reset it.
+def kept_level(+rank: Nat, +l: Nat) -> Nat:
+  Nat.max(l, Nat.mul(10n, S.steps(rank)))
 
 # Rank 1 to the highest, level 1 to the cap of the rank.
 def bot_ok(b: Bot) -> Bool:

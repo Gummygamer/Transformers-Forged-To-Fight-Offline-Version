@@ -79,7 +79,7 @@ function test_rank_up(): integer
   let capped: Json = reply("/bcg/upgrade-hero", "\{\"hero\":\"optimusprime_cin_tf\",\"evos\":[\"ore_generic_t5\"]\}")
   let spark: text = gamedata.spark_id(gamedata.evo_class_name(gamedata.bot_klass("optimusprime_cin_tf")), 1)
   let ranked: Json = reply("/bcg/evolve-hero", "\{\"hero\":\"optimusprime_cin_tf\"\}")
-  check("rank up refused below the cap", txt(early, "error") == "invalid") + check("ore reaches the cap", num(first_hero(capped), "level") == 10) + check("rank up spends two sparks", progress("optimusprime_cin_tf", 0) == 2 and progress("optimusprime_cin_tf", 1) == 1 and bp_count(ranked, spark) == 4)
+  check("rank up refused below the cap", txt(early, "error") == "invalid") + check("ore reaches the cap", num(first_hero(capped), "level") == 10) + check("rank up spends two sparks", progress("optimusprime_cin_tf", 0) == 2 and progress("optimusprime_cin_tf", 1) == 10 and num(first_hero(ranked), "level") == 10 and bp_count(ranked, spark) == 4)
 end
 
 function test_refusals_and_drops(): integer
@@ -143,10 +143,28 @@ function test_server_matches_upgrade_laws(): integer
   check("level ups obey the upgrade laws", sound)
 end
 
+function stats_of(bid: text, rank: integer, level: integer): integer
+  intent: the health and attack of a bot added together
+  let hero: Json = gamedata.build_hero_entry(bid, rank, level)
+  num(hero, "max_hp") + num(hero, "attack")
+end
+
+function test_rank_up_never_weakens(): integer
+  intent: every bot is stronger after each rank up, and a bot the old reset left at level one gets its levels back
+  mutable stronger: boolean = true
+  for entry in gamedata.roster() do
+    for rank in range(1, gamedata.hero_max_rank()) do
+      let cap: integer = gamedata.hero_max_level(rank)
+      if stats_of(entry.bid, rank + 1, gamedata.kept_level(rank + 1, 1)) <= stats_of(entry.bid, rank, cap) then set stronger = false end
+    end
+  end
+  check("every rank up makes every bot stronger", stronger) + check("levels lost to the old reset come back", gamedata.kept_level(3, 1) == 20 and gamedata.kept_level(3, 25) == 25 and gamedata.kept_level(1, 1) == 1)
+end
+
 function main(): nothing
   intent: run bot improvement tests
-  let failures: integer = test_login_items() + test_login_ranks() + test_curve_and_user_data() + test_level_up() + test_rank_up() + test_refusals_and_drops() + test_owned_final_boss_grows() + test_team_data_uses_saved_progress() + test_server_matches_upgrade_laws()
-  print(to_text(20 - failures) ++ " passed, " ++ to_text(failures) ++ " failed")
+  let failures: integer = test_login_items() + test_login_ranks() + test_curve_and_user_data() + test_level_up() + test_rank_up() + test_refusals_and_drops() + test_owned_final_boss_grows() + test_team_data_uses_saved_progress() + test_server_matches_upgrade_laws() + test_rank_up_never_weakens()
+  print(to_text(22 - failures) ++ " passed, " ++ to_text(failures) ++ " failed")
   if failures > 0 then exit_process(1) end
 end
 main()

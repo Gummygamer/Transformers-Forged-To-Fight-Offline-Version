@@ -267,15 +267,16 @@ end
 -- rank up
 
 public function evolve_hero(req: Json): text
-  intent: spend the rank up Sparks of a bot at its level cap and raise its rank
+  intent: spend the rank up Sparks of a bot at its level cap and raise its rank, keeping its level so that it never gets weaker
   let bid: text = request_hero(req)
   let progress: a list of integer = hero_progress(bid)
   let rank: integer = unwrap_or(get(progress, 0), 1)
   let recipe: a list of text = gamedata.rank_up_recipe(bid, rank)
-  let at_cap: boolean = unwrap_or(get(progress, 1), 1) >= gamedata.hero_max_level(rank)
+  let level: integer = unwrap_or(get(progress, 1), 1)
+  let at_cap: boolean = level >= gamedata.hero_max_level(rank)
   if bid == "" or not at_cap or rank >= gamedata.hero_max_rank() or not owns_all(recipe) then return refusal() end
   change_counts(recipe, [], win_count())
-  save_hero_progress(bid, rank + 1, 1, 0)
+  save_hero_progress(bid, rank + 1, level, 0)
   envelope(hero_update(bid))
 end
 

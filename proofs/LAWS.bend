@@ -604,3 +604,22 @@ law upgrades_items_ledger:
 law upgrades_next_cap_never_weaker:
   for +r: Nat
   {Nat.is_le(S.factor(r, U.cap(r)), S.factor(1n+r, U.cap(1n+r))) == True{} : Bool}
+
+# A rank up makes a bot stronger at once, and nothing a player does to a bot ever makes it weaker.
+law upgrades_rank_up_is_stronger:
+  for +r: Nat
+  for +l: Nat
+  for +x: Nat
+  for +ok: {U.can_rank_up(True{}, 1n+r, l) == True{} : Bool}
+  {Nat.is_lt(U.power(U.B{1n+r, l, x}), U.power(U.rank_up(True{}, U.B{1n+r, l, x}))) == True{} : Bool}
+
+law upgrades_never_weaken:
+  for +es: List<&2, U.BotEvent>
+  for +b: U.Bot
+  {Nat.is_le(U.power(b), U.power(U.bot_run(es, b))) == True{} : Bool}
+
+# A bot whose level an old rank up reset is read back at least as strong as it was at the cap before.
+law upgrades_old_reset_is_repaired:
+  for +r: Nat
+  for +l: Nat
+  {Nat.is_le(S.factor(1n+r, U.cap(1n+r)), S.factor(2n+r, U.kept_level(2n+r, l))) == True{} : Bool}

@@ -3584,13 +3584,23 @@ public function reset_unlocks(): nothing
   write_file(unlocks_file(), "")
 end
 
+-- Up to launcher 1.4 a rank up put the level back to 1, which made the bot weaker. A bot can only reach a rank from
+-- the level cap of the rank before, so a saved level below that cap comes from such a reset and is given back.
+public function kept_level(rank: integer, level: integer): integer
+  intent: the level of a saved bot, at least the level cap of the rank before its own
+  max(level, 10 * (max(1, rank) - 1))
+end
+
 public function saved_progress(bid: text): a list of integer
   intent: the saved rank, level and experience of a bot, rank one level one for a bot never improved
   mutable progress: a list of integer = [1, 1, 0]
   if file_exists(progress_file()) then
     for line in split(read_file(progress_file()), "\n") do
       let fields: a list of text = split(trim(line), "|")
-      if unwrap_or(get(fields, 0), "") == bid then set progress = [unwrap_or(to_integer(unwrap_or(get(fields, 1), "1")), 1), unwrap_or(to_integer(unwrap_or(get(fields, 2), "1")), 1), unwrap_or(to_integer(unwrap_or(get(fields, 3), "0")), 0)] end
+      if unwrap_or(get(fields, 0), "") == bid then
+        let rank: integer = unwrap_or(to_integer(unwrap_or(get(fields, 1), "1")), 1)
+        set progress = [rank, kept_level(rank, unwrap_or(to_integer(unwrap_or(get(fields, 2), "1")), 1)), unwrap_or(to_integer(unwrap_or(get(fields, 3), "0")), 0)]
+      end
     end
   end
   progress
