@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.4.1](#141)
 - [1.4](#14)
 - [1.3.1](#131)
 - [1.3](#13)
@@ -46,6 +47,13 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.4.1
+
+**Fixed**
+
+- Ranking up a bot keeps its level, so it no longer gets weaker (ranking up used to put the level back to 1).
+- Bots that an earlier rank up reset get their levels back, up to the level cap of the rank before.
 
 ## 1.4
 
