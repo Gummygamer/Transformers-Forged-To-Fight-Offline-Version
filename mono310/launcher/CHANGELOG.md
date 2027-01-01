@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [1.4](#14)
 - [1.3.1](#131)
 - [1.3](#13)
 - [1.2.3](#123)
@@ -45,6 +46,14 @@
 - [0.3.0](#030)
 - [0.2.0](#020)
 - [0.1.0 (internal, never released)](#010-internal-never-released)
+
+## 1.4
+
+**Fixed**
+
+- Blocking, critical hits and class advantage now work in fights.
+- The class advantage tutorial no longer shows as unfinished at login.
+- Nickname and alliance name and tag limits count letters, so names with accents or other scripts fit.
 
 ## 1.3.1
 
